@@ -16,6 +16,7 @@
   ],
   "keep_vars": true,
   "vars": { "POSTGRES_REQUEST_SCOPED": "true" },
-  "triggers": { "crons": ["*/5 * * * *"] }
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
 }
 

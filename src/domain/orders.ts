@@ -40,6 +40,8 @@ export async function listOrders(db: Db, userId: number, limit = 50): Promise<Or
 }
 
 export interface DeliveryRow extends OrderView {
+  platform: "telegram" | "discord";
+  ext_id: string | null;
   course_chat_id: number | null;
   secret_enc: string | null;
   asset_file_id: string | null;
@@ -54,7 +56,7 @@ export async function getOrderForDelivery(db: Db, orderId: string): Promise<Deli
   const [row] = await db.query<DeliveryRow>(
     `select o.*, p.sku, p.kind, p.title_en, p.title_es, p.course_chat_id,
             p.asset_file_id, p.asset_name, p.is_pdf, p.watermark,
-            k.secret_enc, u.lang, u.username
+            k.secret_enc, u.lang, u.username, u.platform, u.ext_id
        from orders o
        join products p on p.id = o.product_id
        join users u on u.id = o.user_id

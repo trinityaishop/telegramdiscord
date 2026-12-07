@@ -1,4 +1,5 @@
 import type { LlmClient } from "../assistant/llm";
+import type { DiscordConfig } from "../server/container";
 import type { Db } from "../db/client";
 import type { Lang } from "../domain/types";
 import { getUser } from "../domain/users";
@@ -12,6 +13,8 @@ export interface WorkerDeps {
   log: Logger;
   /** Optional: without it the AI assistant is simply off. */
   llm?: LlmClient;
+  /** Optional: Discord delivery/role gateway, present when Discord is configured. */
+  discord?: DiscordConfig;
   /** Test seam for the Eklas HTTP client; production uses the global fetch. */
   supplierFetch?: Fetcher;
   cfg: {

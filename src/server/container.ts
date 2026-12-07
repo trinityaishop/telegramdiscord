@@ -1,3 +1,4 @@
+import { createDiscordGateway, type DiscordGateway } from "../discord/rest";
 import { AnthropicClient, type LlmClient } from "../assistant/llm";
 import { createPostgresDb, type Db } from "../db/client";
 import { env } from "../config/env";
@@ -21,7 +22,19 @@ export interface Container {
   llm?: LlmClient;
   topupCfg: TopupConfig;
   workerCfg: WorkerDeps["cfg"];
+  /** Present only when Discord is configured; Telegram-only deployments leave it undefined. */
+  discord?: DiscordConfig;
   cfg: ReturnType<typeof env>;
+}
+
+export interface DiscordConfig {
+  gateway: DiscordGateway;
+  appId: string;
+  publicKey: string;
+  clientSecret?: string;
+  guildId?: string;
+  vipRoleId?: string;
+  announceChannelId?: string;
 }
 
 let instance: Container | undefined;
@@ -40,11 +53,23 @@ export function container(): Container {
   if (cfg.CRYPTOBOT_API_TOKEN) {
     providers.cryptobot = new CryptoBotProvider({ apiToken: cfg.CRYPTOBOT_API_TOKEN, apiUrl: cfg.CRYPTOBOT_API_URL });
   }
+  const discord: DiscordConfig | undefined = cfg.DISCORD_BOT_TOKEN && cfg.DISCORD_PUBLIC_KEY && cfg.DISCORD_APP_ID
+    ? {
+        gateway: createDiscordGateway(cfg.DISCORD_BOT_TOKEN),
+        appId: cfg.DISCORD_APP_ID,
+        publicKey: cfg.DISCORD_PUBLIC_KEY,
+        clientSecret: cfg.DISCORD_CLIENT_SECRET,
+        guildId: cfg.DISCORD_GUILD_ID,
+        vipRoleId: cfg.DISCORD_VIP_ROLE_ID,
+        announceChannelId: cfg.DISCORD_ANNOUNCE_CHANNEL_ID,
+      }
+    : undefined;
   instance = {
     cfg,
     db: createPostgresDb(cfg.DATABASE_URL, cfg.DB_POOL_MAX),
     tg: createTelegramGateway(cfg.TELEGRAM_BOT_TOKEN),
     providers,
+    discord,
     llm: cfg.ANTHROPIC_API_KEY ? new AnthropicClient({ apiKey: cfg.ANTHROPIC_API_KEY, model: cfg.AI_MODEL }) : undefined,
     topupCfg: {
       appUrl: cfg.APP_URL,
@@ -87,7 +112,7 @@ export function resolveMethod(methodId: string): { provider: PaymentProvider; cu
 
 export function workerDeps(log: Logger): WorkerDeps {
   const c = container();
-  return { db: c.db, tg: c.tg, log, llm: c.llm, cfg: c.workerCfg };
+  return { db: c.db, tg: c.tg, discord: c.discord, log, llm: c.llm, cfg: c.workerCfg };
 }
 
 /**

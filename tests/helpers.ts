@@ -61,11 +61,42 @@ export const VIP_CHANNEL = -1002222;
 export const FREE_CHANNEL = -1001111;
 export const ADMIN = 999;
 
-export function workerDeps(db: Db, tg: TelegramGateway): WorkerDeps {
+export function workerDeps(db: Db, tg: TelegramGateway, discord?: ReturnType<typeof fakeDiscord>["cfg"]): WorkerDeps {
   return {
+    discord: discord as WorkerDeps["discord"],
     db, tg, log,
     cfg: { keysEncryptionKey: KEY, vipChannelId: VIP_CHANNEL, freeChannelId: FREE_CHANNEL, adminIds: [ADMIN], lowStockThreshold: 2, appUrl: "https://shop.test", botUsername: "ShopBot" },
   };
+}
+
+export async function makeDiscordUser(db: Db, snowflake: string, cents = 0): Promise<number> {
+  const [u] = await db.query<{ id: number }>("select id from upsert_discord_user($1, 'dc', 'DC', 'en')", [snowflake]);
+  if (cents > 0) await db.query("select admin_credit($1, $2)", [u.id, cents]);
+  return u.id;
+}
+
+export const DISCORD_GUILD = "100000000000000001";
+export const DISCORD_VIP_ROLE = "200000000000000002";
+
+export function fakeDiscord(opts: { assetBytes?: Uint8Array; members?: string[]; unreachable?: string[] } = {}) {
+  const dms: { snowflake: string; content: string }[] = [];
+  const files: { snowflake: string; filename: string; bytes: Uint8Array }[] = [];
+  const announces: { channelId: string; content: string }[] = [];
+  const grants: { snowflake: string; roleId: string }[] = [];
+  const revokes: { snowflake: string; roleId: string }[] = [];
+  const gateway = {
+    async dm(snowflake: string, content: string) {
+      if (opts.unreachable?.includes(snowflake)) { const { DiscordUnreachableError } = await import("../src/discord/rest"); throw new DiscordUnreachableError("closed"); }
+      dms.push({ snowflake, content });
+    },
+    async dmFile(snowflake: string, filename: string, bytes: Uint8Array) { files.push({ snowflake, filename, bytes }); },
+    async announce(channelId: string, content: string) { announces.push({ channelId, content }); },
+    async grantRole(_g: string, snowflake: string, roleId: string) { grants.push({ snowflake, roleId }); },
+    async revokeRole(_g: string, snowflake: string, roleId: string) { revokes.push({ snowflake, roleId }); },
+    async isGuildMember(_g: string, snowflake: string) { return (opts.members ?? []).includes(snowflake); },
+  };
+  const cfg = { gateway, appId: "app", publicKey: "00", guildId: DISCORD_GUILD, vipRoleId: DISCORD_VIP_ROLE, announceChannelId: "300000000000000003" };
+  return { gateway, cfg, dms, files, announces, grants, revokes };
 }
 
 export async function makeUser(db: Db, id: number, cents = 0): Promise<void> {

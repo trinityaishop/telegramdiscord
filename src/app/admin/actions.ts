@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
-import { releasePreorders } from "../../domain/supplier";
+import { checkOrderNow, refundOrder, releaseOrder, releasePreorders } from "../../domain/supplier";
 import { parseKeyLines, parseProductForm } from "../../domain/product-form";
 import { createLogger } from "../../lib/log";
 import { checkEklasAccount, EklasOrderError } from "../../suppliers/eklas-buyer";
@@ -106,4 +106,24 @@ export async function testEklasAction() {
   }
   log.info("eklas.check_passed", {});
   back({ eklas: "pass" });
+}
+
+/** One pending order, handled by an admin: release a pre-order, re-check upstream, or refund. */
+export async function pendingOrderAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.pendingOrder", userId: admin.id });
+  const orderId = String(form.get("order_id") ?? "").trim();
+  const op = String(form.get("op") ?? "");
+  try {
+    if (op === "release") await releaseOrder(container().db, orderId);
+    else if (op === "check") await checkOrderNow(container().db, orderId);
+    else if (op === "refund") {
+      const refunded = await refundOrder(container().db, orderId);
+      log.info("order.refunded", { orderId, refunded });
+    } else back({ err: "INVALID_INPUT" });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("order.handled", { orderId, op });
+  back({ ok: "order" });
 }

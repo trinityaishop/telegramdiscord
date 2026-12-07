@@ -30,7 +30,11 @@ const schema = z.object({
   CRYPTOBOT_API_TOKEN: z.string().min(10).optional(),
   CRYPTOBOT_API_URL: z.string().url().default("https://pay.crypt.bot/api"),
 
+  // Supplier key for "supplied" products. Server-side only; never shown to buyers.
   EKLAS_API_KEY: z.string().trim().optional(),
+
+  // Telegram Stars price: Stars charged per USD of list price. Ours to tune.
+  STARS_PER_USD: z.coerce.number().positive().default(80),
 
   CRON_SECRET: z.string().min(16),
 
@@ -48,7 +52,19 @@ const schema = z.object({
 
   // Lead magnet + file delivery
   FREE_SAMPLE_SKU: z.string().optional(),
-});
+
+  // ── Discord (optional; enabled when bot token + public key + app id are set) ──
+  DISCORD_BOT_TOKEN: z.string().min(10).optional(),
+  DISCORD_PUBLIC_KEY: z.string().regex(/^[0-9a-f]{64}$/i).optional(),  // Ed25519 public key (interactions)
+  DISCORD_APP_ID: z.string().regex(/^\d{15,25}$/).optional(),          // also the OAuth client id
+  DISCORD_CLIENT_SECRET: z.string().min(10).optional(),
+  DISCORD_GUILD_ID: z.string().regex(/^\d{15,25}$/).optional(),
+  DISCORD_VIP_ROLE_ID: z.string().regex(/^\d{15,25}$/).optional(),
+  DISCORD_ANNOUNCE_CHANNEL_ID: z.string().regex(/^\d{15,25}$/).optional(),
+}).refine(
+  (e) => !e.DISCORD_BOT_TOKEN || (e.DISCORD_PUBLIC_KEY && e.DISCORD_APP_ID),
+  { message: "DISCORD_BOT_TOKEN requires DISCORD_PUBLIC_KEY and DISCORD_APP_ID" },
+);
 
 export type Env = z.infer<typeof schema>;
 

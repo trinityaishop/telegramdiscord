@@ -17,6 +17,11 @@ export interface TopupConfig {
 
 const KNOWN_CURRENCIES = new Set<string>(Object.values(PAYMENT_METHODS).map((m) => m.currency));
 
+/**
+ * Opens a crypto invoice. Without `purchase` it tops up the wallet. With it, the
+ * payment buys that product once confirmed (see fulfil_purchase_payment). Purchases
+ * skip the top-up limits, since a buyer paying the exact price isn't a top-up.
+ */
 export async function createTopup(
   db: Db,
   provider: PaymentProvider,
@@ -25,8 +30,11 @@ export async function createTopup(
   userId: number,
   cents: number,
   currency: string,
+  purchase?: { productId: string; title: string },
 ): Promise<{ paymentId: string; invoiceUrl: string }> {
-  if (!Number.isSafeInteger(cents) || cents < cfg.minCents || cents > cfg.maxCents) {
+  if (purchase) {
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 10_000_000) throw new DomainError("INVALID_INPUT", "bad purchase amount");
+  } else if (!Number.isSafeInteger(cents) || cents < cfg.minCents || cents > cfg.maxCents) {
     throw new DomainError("INVALID_INPUT", `amount must be ${formatUsd(cfg.minCents)}–${formatUsd(cfg.maxCents)}`);
   }
   if (!KNOWN_CURRENCIES.has(currency)) throw new DomainError("INVALID_INPUT", "unsupported currency");
@@ -43,14 +51,16 @@ export async function createTopup(
 
   // Daily cap: sum of today's non-failed top-up requests, defends against both
   // abuse and a compromised account draining through deposits.
-  const [{ today }] = await db.query<{ today: number }>(
-    `select coalesce(sum(price_cents), 0)::int as today from payments
-      where user_id = $1 and created_at >= date_trunc('day', now())
-        and status not in ('failed','expired')`,
-    [userId],
-  );
-  if (today + cents > cfg.dailyCapCents) {
-    throw new DomainError("RATE_LIMITED", `daily top-up limit is ${formatUsd(cfg.dailyCapCents)}`);
+  if (!purchase) {
+    const [{ today }] = await db.query<{ today: number }>(
+      `select coalesce(sum(price_cents), 0)::int as today from payments
+        where user_id = $1 and purpose = 'topup' and created_at >= date_trunc('day', now())
+          and status not in ('failed','expired')`,
+      [userId],
+    );
+    if (today + cents > cfg.dailyCapCents) {
+      throw new DomainError("RATE_LIMITED", `daily top-up limit is ${formatUsd(cfg.dailyCapCents)}`);
+    }
   }
 
   // Caps abandoned-invoice spam (each one costs a provider API call).
@@ -62,8 +72,9 @@ export async function createTopup(
   if (open >= cfg.maxOpenInvoices) throw new DomainError("RATE_LIMITED", "too many open invoices");
 
   const [payment] = await db.query<Payment>(
-    `insert into payments(user_id, provider, pay_currency, price_cents) values ($1, $2, $3, $4) returning *`,
-    [userId, provider.name, currency, cents],
+    `insert into payments(user_id, provider, pay_currency, price_cents, purpose, product_id)
+     values ($1, $2, $3, $4, $5, $6) returning *`,
+    [userId, provider.name, currency, cents, purchase ? "purchase" : "topup", purchase?.productId ?? null],
   );
 
   try {
@@ -71,7 +82,7 @@ export async function createTopup(
       paymentId: payment.id,
       priceCents: cents,
       payCurrency: currency,
-      description: `Balance top-up ${formatUsd(cents)}`,
+      description: purchase ? `${purchase.title} · ${formatUsd(cents)}` : `Balance top-up ${formatUsd(cents)}`,
       callbackUrl: `${cfg.appUrl}/api/payments/webhook`,
       successUrl: `${cfg.appUrl}/wallet?topup=${payment.id}`,
       cancelUrl: `${cfg.appUrl}/wallet`,
@@ -80,13 +91,28 @@ export async function createTopup(
       `update payments set provider_invoice_id = $2, invoice_url = $3, status = 'waiting', updated_at = now() where id = $1`,
       [payment.id, inv.invoiceId, inv.invoiceUrl],
     );
-    await db.query("insert into events(user_id, kind) values ($1, 'topup_created')", [userId]);
+    if (!purchase) await db.query("insert into events(user_id, kind) values ($1, 'topup_created')", [userId]);
     log.info("topup.created", { userId, paymentId: payment.id, cents, currency });
     return { paymentId: payment.id, invoiceUrl: inv.invoiceUrl };
   } catch (err) {
     await db.query(`update payments set status = 'failed', updated_at = now() where id = $1`, [payment.id]);
     throw err;
   }
+}
+
+/**
+ * Routes a confirmed payment to its effect: a wallet credit for a top-up, or the
+ * product purchase it was made for. Both are idempotent per payment id.
+ */
+export async function creditPaid(db: Db, payment: Payment, providerPaymentId: string | null, actuallyPaid: string | null): Promise<boolean> {
+  if (payment.purpose === "purchase") {
+    await db.query("select fulfil_purchase_payment($1, $2, $3)", [payment.id, providerPaymentId, actuallyPaid]);
+    return true;
+  }
+  const [{ credit_topup }] = await db.query<{ credit_topup: boolean }>("select credit_topup($1, $2, $3)", [
+    payment.id, providerPaymentId, actuallyPaid,
+  ]);
+  return credit_topup;
 }
 
 export type WebhookResult =
@@ -151,13 +177,9 @@ export async function handlePaymentWebhook(
   }
 
   if (verified.status === "finished") {
-    const [{ credit_topup }] = await db.query<{ credit_topup: boolean }>("select credit_topup($1, $2, $3)", [
-      payment.id,
-      verified.providerPaymentId,
-      verified.actuallyPaid,
-    ]);
-    plog.info("payment.credited", { cents: payment.price_cents, credited: credit_topup });
-    return { http: 200, outcome: credit_topup ? "credited" : "duplicate" };
+    const credited = await creditPaid(db, payment, verified.providerPaymentId, verified.actuallyPaid);
+    plog.info("payment.credited", { cents: payment.price_cents, purpose: payment.purpose });
+    return { http: 200, outcome: credited ? "credited" : "duplicate" };
   }
 
   if (verified.status === "partially_paid") {
@@ -167,11 +189,9 @@ export async function handlePaymentWebhook(
     const paid = Number(verified.actuallyPaid);
     const stable = STABLECOINS.test(verified.payCurrency);
     if (stable && Number.isFinite(paid) && paid * 100 >= payment.price_cents * underpayTolerance) {
-      const [{ credit_topup }] = await db.query<{ credit_topup: boolean }>("select credit_topup($1, $2, $3)", [
-        payment.id, verified.providerPaymentId, verified.actuallyPaid,
-      ]);
+      const credited = await creditPaid(db, payment, verified.providerPaymentId, verified.actuallyPaid);
       plog.info("payment.credited_underpay", { cents: payment.price_cents, paidUsdt: paid });
-      return { http: 200, outcome: credit_topup ? "credited" : "duplicate" };
+      return { http: 200, outcome: credited ? "credited" : "duplicate" };
     }
     return review("partially paid");
   }

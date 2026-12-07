@@ -148,7 +148,9 @@ describe("supplier_order", () => {
     await supplierHandlers.supplier_order({ order_id: order.id }, depsFor(telegram.tg, fetchImpl as typeof fetch));
     expect((await orderOf(1)).status).toBe("refunded");
     expect(await getBalanceCents(db, 1)).toBe(5000);
-    expect(telegram.sent.some((m) => m.chatId === 1 && m.html.includes("refunded"))).toBe(true);
+    // The buyer message is a queued job: run it, then check it went out exactly once.
+    await supplierHandlers.refund_notice({ order_id: order.id }, depsFor(telegram.tg));
+    expect(telegram.sent.filter((m) => m.chatId === 1 && m.html.includes("refunded"))).toHaveLength(1);
     expect(telegram.sent.some((m) => m.chatId === ADMIN)).toBe(true);
   });
 

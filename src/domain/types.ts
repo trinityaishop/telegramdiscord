@@ -2,6 +2,9 @@ export type Lang = "en" | "es";
 
 export interface User {
   id: number;
+  platform: "telegram" | "discord";
+  /** Discord snowflake for Discord users; null for Telegram users (their id is the chat id). */
+  ext_id: string | null;
   username: string | null;
   first_name: string | null;
   lang: Lang;
@@ -39,7 +42,7 @@ export interface ProductWithStock extends Product {
 }
 
 /** A product as one specific viewer sees it: personalised price, social proof, flags. */
-export interface ShopProduct extends Omit<Product, "sort"> {
+export interface ShopProduct extends Omit<Product, "sort" | "supplier" | "supplier_product_id"> {
   sort: number;
   available: number | null;
   base_price_cents: number;
@@ -60,7 +63,7 @@ export interface Order {
   user_id: number;
   product_id: string;
   price_cents: number;
-  status: "paid" | "delivered" | "failed";
+  status: "paid" | "delivered" | "failed" | "held" | "supplier_pending" | "refunded";
   key_id: string | null;
   idempotency_key: string;
   coupon_code: string | null;
@@ -86,6 +89,9 @@ export interface Payment {
   invoice_url: string | null;
   credited_at: Date | null;
   created_at: Date;
+  /** "purchase" payments buy a product on success; "topup" payments only fund the wallet. */
+  purpose: "topup" | "purchase";
+  product_id: string | null;
 }
 
 export interface VipPlan {

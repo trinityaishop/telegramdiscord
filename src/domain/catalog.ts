@@ -27,18 +27,35 @@ export async function getProductBySku(db: Db, sku: string): Promise<ProductWithS
 
 // ── Storefront views (personalised price, visibility, social proof) ──
 
+/**
+ * Every buyer-facing row passes through here. Supplier columns are removed in the
+ * domain layer, so no page, bot message or client component can reveal the upstream
+ * provider, even if a caller forwards the whole row.
+ */
+export function buyerView<T extends object>(row: T): Omit<T, "supplier" | "supplier_product_id"> {
+  const { supplier: _supplier, supplier_product_id: _supplierId, ...visible } = row as T & { supplier?: unknown; supplier_product_id?: unknown };
+  return visible;
+}
+
 export async function shopProducts(db: Db, userId: number, opts: { asVip?: boolean } = {}): Promise<ShopProduct[]> {
-  return db.query<ShopProduct>("select * from shop_products($1, $2)", [userId, opts.asVip ?? false]);
+  const rows = await db.query<ShopProduct>("select * from shop_products($1, $2)", [userId, opts.asVip ?? false]);
+  return rows.map(buyerView) as ShopProduct[];
+}
+
+export async function shopProductById(db: Db, userId: number, productId: string): Promise<ShopProduct | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return null;
+  const [row] = await db.query<ShopProduct>("select * from shop_products($1) where id = $2", [userId, productId]);
+  return row ? (buyerView(row) as ShopProduct) : null;
 }
 
 export async function shopProduct(db: Db, userId: number, sku: string): Promise<ShopProduct | null> {
   const [row] = await db.query<ShopProduct>("select * from shop_products($1) where sku = $2", [userId, sku]);
-  return row ?? null;
+  return row ? (buyerView(row) as ShopProduct) : null;
 }
 
 /** "Customers who bought X also bought": co-purchase count, excluding what the viewer already owns. */
 export async function alsoBought(db: Db, userId: number, productId: string, limit = 3): Promise<ShopProduct[]> {
-  return db.query<ShopProduct>(
+  const rows = await db.query<ShopProduct>(
     `with buyers as (select distinct user_id from orders where product_id = $2 and parent_order_id is null),
           ranked as (
             select o.product_id, count(distinct o.user_id) as n
@@ -54,6 +71,7 @@ export async function alsoBought(db: Db, userId: number, productId: string, limi
       limit $3`,
     [userId, productId, limit],
   );
+  return rows.map(buyerView) as ShopProduct[];
 }
 
 export async function watchProduct(db: Db, userId: number, productId: string): Promise<void> {

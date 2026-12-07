@@ -56,15 +56,15 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
   const sort = sortRaw === "" ? 0 : Number(sortRaw);
   if (!Number.isSafeInteger(sort) || sort < 0 || sort > 10_000) bad("sort must be a whole number from 0 to 10000");
 
-  // A supplied product is bought from Eklas after payment, so it needs the upstream id.
+  // A supplied product is bought from its supplier after payment, so it needs the upstream id.
   const supplierIdRaw = (f.supplier_product_id ?? "").trim();
   const supplier_product_id = supplierIdRaw === "" ? null : Number(supplierIdRaw);
   if (kind === "supplied") {
     if (supplier_product_id === null || !Number.isSafeInteger(supplier_product_id) || supplier_product_id <= 0) {
-      bad("a supplied product needs its Eklas product id (a whole number)");
+      bad("a supplied product needs its supplier product id (a whole number)");
     }
   } else if (supplier_product_id !== null) {
-    bad("only supplied products take an Eklas product id");
+    bad("only supplied products take a supplier product id");
   }
 
   const imageRaw = (f.image_url ?? "").trim();

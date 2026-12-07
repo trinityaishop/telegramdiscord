@@ -157,7 +157,6 @@ export const ADMIN_HELP = [
   "🛠 <b>Admin</b>",
   "/stats — last 24h · /funnel [days] — conversion by source",
   "/stock — products and key counts",
-  "/eklas [page] [search] — in-stock Eklas products and supplier costs",
   '/product {"sku":"win11","kind":"key","title_en":"…","title_es":"…","price_usd":19.9}',
   'Bundle: /product {"sku":"pack","kind":"bundle",…,"price_usd":45,"items":[{"sku":"win11","qty":1},{"sku":"office","qty":1}]}',
   "/addkeys SKU + one key per line (or send a .txt with caption /addkeys SKU)",
