@@ -7,6 +7,7 @@ import { t } from "../../i18n";
 import { formatUsd } from "../../lib/money";
 import { Shell } from "../../components/Shell";
 import { SubmitButton } from "../../components/SubmitButton";
+import { WalletRefresh } from "../../components/WalletRefresh";
 import { container, enabledMethods } from "../../server/container";
 import { requireUser } from "../../server/session";
 
@@ -22,11 +23,15 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
   const [balance, history, payments, settings] = await Promise.all([
     getBalanceCents(c.db, user.id), walletHistory(c.db, user.id), listPayments(c.db, user.id, 10), getSettings(c.db),
   ]);
+  const pending = payments.filter(
+    (payment) => !payment.credited_at && ["created", "waiting", "confirming", "confirmed", "sending"].includes(payment.status),
+  );
   const methods = enabledMethods();
   const tx = t(user.lang).web;
   return (
     <Shell user={user} active="wallet" flash={{ err: sp.err }}>
-      {sp.topup && <div className="flash ok" role="status">{tx.topupPending}</div>}
+      <WalletRefresh pending={pending.length > 0} />
+      {pending.some((payment) => payment.id === sp.topup) && <div className="flash ok" role="status">{tx.topupPending}</div>}
       <div className="two" style={{ marginTop: 28 }}>
         <section className="panel stack">
           <div>
