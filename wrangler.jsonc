@@ -8,6 +8,12 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "a1d0848a534446e295c75bbd3d3b9e92"
+    }
+  ],
   "keep_vars": true,
   "vars": { "POSTGRES_REQUEST_SCOPED": "true" },
   "triggers": { "crons": ["*/5 * * * *"] }
