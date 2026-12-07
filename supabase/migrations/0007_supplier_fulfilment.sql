@@ -184,3 +184,9 @@ begin
   end loop;
   return n;
 end $$;
+
+-- Same search_path pinning as 0006 for the functions this migration (re)creates.
+alter function purchase_product(bigint, uuid, text, text) set search_path = public, pg_temp;
+alter function refund_order(uuid) set search_path = public, pg_temp;
+alter function release_held_order(uuid) set search_path = public, pg_temp;
+alter function release_held_for_product(uuid) set search_path = public, pg_temp;
