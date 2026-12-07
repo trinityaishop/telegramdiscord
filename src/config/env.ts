@@ -30,6 +30,8 @@ const schema = z.object({
   CRYPTOBOT_API_TOKEN: z.string().min(10).optional(),
   CRYPTOBOT_API_URL: z.string().url().default("https://pay.crypt.bot/api"),
 
+  EKLAS_API_KEY: z.string().trim().optional(),
+
   CRON_SECRET: z.string().min(16),
 
   // Optional: AI shopping assistant in the bot. Unset = assistant off.

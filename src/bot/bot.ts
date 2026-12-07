@@ -17,6 +17,7 @@ import { t } from "../i18n";
 import type { Logger } from "../lib/log";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
+import { EKLAS_PAGE_SIZE, listEklasProducts } from "../suppliers/eklas";
 import type { TelegramGateway } from "../telegram/gateway";
 import {
   ADMIN_HELP, adminTry, parseAddKeys, parseCredit, parseCoupon, parseDays, parseFlash, parsePromo, parseSetFile,
@@ -36,6 +37,7 @@ export interface BotConfig {
   keysEncryptionKey: string;
   assistantEnabled: boolean;
   freeSampleSku?: string;
+  eklasApiKey?: string;
 }
 
 export interface BotDeps {
@@ -237,6 +239,29 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
   const admin = priv.filter(isAdmin);
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
   admin.command("admin", (ctx) => ctx.reply(ADMIN_HELP, html));
+  admin.command("eklas", async (ctx) => {
+    if (!cfg.eklasApiKey) return ctx.reply("Eklas is not connected. Set EKLAS_API_KEY as a Cloudflare Worker secret.");
+    const [first, ...rest] = ctx.match.trim().split(/\s+/);
+    const hasPage = /^\d+$/.test(first);
+    const page = hasPage ? Number(first) : 1;
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) {
+      return ctx.reply("Usage: /eklas [page] [search]");
+    }
+    const search = (hasPage ? rest.join(" ") : ctx.match.trim()).slice(0, 100);
+    try {
+      const { data, meta } = await listEklasProducts(cfg.eklasApiKey, page, search);
+      if (data.length === 0) return ctx.reply("No in-stock products on this page.");
+      const lines = data.map((item) =>
+        `#${item.id} · ${item.name.slice(0, 120)} · ${item.price} ${item.currency.slice(0, 12)} · ${item.delivery}`,
+      );
+      const pages = Math.max(1, Math.ceil(meta.total / EKLAS_PAGE_SIZE));
+      const next = page < pages ? `
+Next: /eklas ${page + 1}${search ? " " + search : ""}` : "";
+      return ctx.reply(`Eklas supplier catalog · page ${page}/${pages}\nSupplier costs\n\n${lines.join("\n")}${next}`);
+    } catch {
+      return ctx.reply("Eklas catalog unavailable. Check the API key or try again shortly.");
+    }
+  });
   admin.command("stats", async (ctx) => ctx.reply(await statsReport(db), html));
   admin.command("stock", async (ctx) => ctx.reply(await stockReport(db), html));
   admin.command("product", async (ctx) => ctx.reply(await runProduct(db, ctx.message.text), html));

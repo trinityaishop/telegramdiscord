@@ -29,6 +29,7 @@ function getHandler() {
       keysEncryptionKey: c.cfg.KEYS_ENCRYPTION_KEY,
       assistantEnabled: !!c.llm,
       freeSampleSku: c.cfg.FREE_SAMPLE_SKU,
+      eklasApiKey: c.cfg.EKLAS_API_KEY,
     },
   });
   handler = webhookCallback(bot, "std/http", { secretToken: c.cfg.TELEGRAM_WEBHOOK_SECRET, timeoutMilliseconds: 9_000 });
