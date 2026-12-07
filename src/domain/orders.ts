@@ -71,7 +71,7 @@ export async function getOrderForDelivery(db: Db, orderId: string): Promise<Deli
 export async function revealKey(db: Db, userId: number, orderId: string, encryptionKey: string): Promise<string | null> {
   const [row] = await db.query<{ secret_enc: string }>(
     `select k.secret_enc from orders o join product_keys k on k.id = o.key_id
-      where o.id = $1 and o.user_id = $2`,
+      where o.id = $1 and o.user_id = $2 and o.status <> 'refunded'`,
     [orderId, userId],
   );
   return row ? decryptSecret(row.secret_enc, encryptionKey) : null;

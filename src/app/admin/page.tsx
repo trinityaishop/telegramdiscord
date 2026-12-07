@@ -1,4 +1,4 @@
-import { addKeysAction, cancelChannelPostAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { addKeysAction, cancelChannelPostAction, refundDeliveredAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
 import { listPosts } from "../../domain/channel-posts";
 import { listPendingOrders } from "../../domain/supplier";
 import { listProducts } from "../../domain/catalog";
@@ -172,6 +172,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {sp.ok === "scheduled" && <div className="flash ok" role="status">Post scheduled.</div>}
       {sp.ok === "cancelled" && <div className="flash ok" role="status">Post cancelled.</div>}
+      {sp.ok === "refunded" && <div className="flash ok" role="status">Order refunded to balance and key voided.</div>}
+      {sp.ok === "already_refunded" && <div className="flash err" role="alert">That order was already refunded. Nothing changed.</div>}
 
       <section className="panel stack">
         <h2 style={{ margin: 0 }}>Channel posts</h2>
@@ -207,6 +209,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Refund a delivered order</h2>
+        <p className="muted" style={{ margin: 0 }}>Credits the buyer&apos;s balance with the order price, voids the key so it can&apos;t be used, and tells the buyer. Revoke the key on the supplier side yourself if it came from there. Only runs when you tick the confirm box.</p>
+        <form action={refundDeliveredAction} className="stack" style={{ gap: 12 }}>
+          <label>Order ID<input name="order_id" required /></label>
+          <label>Reason (kept on the order)<input name="reason" required minLength={3} maxLength={200} /></label>
+          <label><input type="checkbox" name="confirm" value="yes" required /> I confirm this order should be refunded to balance and its key voided</label>
+          <div><button type="submit" className="btn">Refund to balance</button></div>
+        </form>
       </section>
 
       <section className="panel stack">

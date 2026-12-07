@@ -163,9 +163,15 @@ export const supplierHandlers: Record<string, JobHandler> = {
     const row = await loadOrderRow(deps.db, orderId);
     if (!row || row.status !== "refunded") return;
     const title = titleFor(row);
-    const message = row.lang === "es"
-      ? `No pudimos completar tu pedido de <b>${title}</b>. Tu saldo fue reembolsado.`
-      : `We couldn't complete your order for <b>${title}</b>. Your balance has been refunded.`;
+    // Delivered-order refunds are admin decisions, so the wording differs from undelivered ones.
+    const delivered = p.delivered === true;
+    const message = delivered
+      ? row.lang === "es"
+        ? `Tu pedido de <b>${title}</b> fue reembolsado a tu saldo tras una revisión. La clave entregada ya no es válida.`
+        : `Your order for <b>${title}</b> was refunded to your balance after a review. The key you received is no longer valid.`
+      : row.lang === "es"
+        ? `No pudimos completar tu pedido de <b>${title}</b>. Tu saldo fue reembolsado.`
+        : `We couldn't complete your order for <b>${title}</b>. Your balance has been refunded.`;
     await messageBuyer(deps, row, message);
   },
 

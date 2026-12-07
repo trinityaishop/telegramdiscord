@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
 import { cancelPost, schedulePost } from "../../domain/channel-posts";
+import { refundDeliveredOrder } from "../../domain/refunds";
 import { checkOrderNow, refundOrder, releaseOrder, releasePreorders } from "../../domain/supplier";
 import { parseKeyLines, parseProductForm } from "../../domain/product-form";
 import { createLogger } from "../../lib/log";
@@ -160,4 +161,21 @@ export async function cancelChannelPostAction(form: FormData) {
     back({ err: failureCode(e) });
   }
   back({ ok: "cancelled" });
+}
+
+/** Refunds a delivered order to the buyer's balance. Runs only when the admin ticked the confirm box. */
+export async function refundDeliveredAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.refundDelivered", userId: admin.id });
+  const orderId = String(form.get("order_id") ?? "").trim();
+  const reason = String(form.get("reason") ?? "");
+  const confirmed = form.get("confirm") === "yes";
+  let refunded: boolean;
+  try {
+    refunded = await refundDeliveredOrder(container().db, orderId, { reason, confirmed });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("order.refunded_delivered", { orderId, refunded, reason: reason.trim().slice(0, 200) });
+  back({ ok: refunded ? "refunded" : "already_refunded" });
 }
