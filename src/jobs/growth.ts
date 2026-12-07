@@ -143,20 +143,25 @@ export const growthHandlers: Record<string, JobHandler> = {
   /** Publishes one admin-scheduled post. Skips it unless it is still scheduled (cancel wins). */
   async channel_custom(p, deps) {
     const postId = str(p.post_id, "post_id");
-    const [row] = await deps.db.query<{ channel: "free" | "vip"; body_html: string; image_url: string | null; status: string }>(
-      "select channel, body_html, image_url, status from channel_posts where id = $1",
+    // Claim first: only one attempt may move a post from scheduled to sending (see migration 0011).
+    const [row] = await deps.db.query<{ channel: "free" | "vip"; body_html: string; image_url: string | null }>(
+      "update channel_posts set status = 'sending' where id = $1 and status = 'scheduled' returning channel, body_html, image_url",
       [postId],
     );
-    if (!row || row.status !== "scheduled") return;
+    if (!row) return;
     const chatId = row.channel === "vip" ? deps.cfg.vipChannelId : deps.cfg.freeChannelId;
     try {
       await deps.tg.post(chatId, row.body_html, { imageUrl: row.image_url });
     } catch (err) {
-      // Telegram refused for good (bot removed from channel, bad markup): retrying cannot help.
-      if (!(err instanceof PermanentTelegramError)) throw err;
-      await deps.db.query("update channel_posts set status = 'failed', last_error = $2 where id = $1", [postId, err.message.slice(0, 500)]);
-      await alertAdmins(deps, `Scheduled channel post ${escapeHtml(postId)} failed: ${escapeHtml(err.message)}`);
-      return;
+      if (err instanceof PermanentTelegramError) {
+        // Telegram refused for good (bot removed from channel, bad markup): retrying cannot help.
+        await deps.db.query("update channel_posts set status = 'failed', last_error = $2 where id = $1", [postId, err.message.slice(0, 500)]);
+        await alertAdmins(deps, `Scheduled channel post ${escapeHtml(postId)} failed: ${escapeHtml(err.message)}`);
+        return;
+      }
+      // Transient: release the claim so the retry can send it.
+      await deps.db.query("update channel_posts set status = 'scheduled' where id = $1", [postId]);
+      throw err;
     }
     await deps.db.query("update channel_posts set status = 'sent', sent_at = now() where id = $1", [postId]);
     if (row.channel === "free") await mirrorToDiscord(deps, row.body_html);

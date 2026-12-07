@@ -74,7 +74,7 @@ export interface ChannelPostRow {
   body_html: string;
   image_url: string | null;
   send_at: Date;
-  status: "scheduled" | "sent" | "cancelled" | "failed";
+  status: "scheduled" | "sending" | "sent" | "cancelled" | "failed";
   sent_at: Date | null;
   last_error: string | null;
 }

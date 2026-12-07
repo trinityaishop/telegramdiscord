@@ -112,6 +112,17 @@ describe("channel posts", () => {
     expect(row.status).toBe("scheduled");
   });
 
+  it("never re-sends a post stuck in sending (a crashed attempt may already have posted)", async () => {
+    const id = await schedulePost(db, { channel: "free", bodyHtml: "Maybe sent", imageUrl: null, sendAt: new Date(Date.now() + HOUR) });
+    await db.query("update channel_posts set status = 'sending' where id = $1", [id]);
+    await makeDue();
+    const fake = fakeTelegram();
+    await runWorker(workerDeps(db, fake.tg), { deadlineMs: 3000 });
+    expect(fake.posts).toHaveLength(0);
+    const [row] = await db.query<{ status: string }>("select status from channel_posts where id = $1", [id]);
+    expect(row.status).toBe("sending");
+  });
+
   it("lists scheduled posts first, soonest first", async () => {
     const soon = await schedulePost(db, { channel: "free", bodyHtml: "soon", imageUrl: null, sendAt: new Date(Date.now() + HOUR) });
     const later = await schedulePost(db, { channel: "free", bodyHtml: "later", imageUrl: null, sendAt: new Date(Date.now() + 5 * HOUR) });
