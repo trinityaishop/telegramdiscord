@@ -10,7 +10,11 @@ export async function GET() {
     );
     const healthy = jobs.backlog === 0;
     return Response.json({ ok: healthy, ...jobs }, { status: healthy ? 200 : 503 });
-  } catch {
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    console.error("database.health_failed", {
+      code: typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "UNKNOWN",
+    });
     return Response.json({ ok: false, db: "unreachable" }, { status: 503 });
   }
 }

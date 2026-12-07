@@ -1,4 +1,4 @@
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard } from "grammy/web";
 import { getOrderForDelivery, markDelivered } from "../domain/orders";
 import { titleOf, type Payment } from "../domain/types";
 import { getBalanceCents } from "../domain/users";

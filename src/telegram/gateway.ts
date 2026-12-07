@@ -1,4 +1,4 @@
-import { Api, GrammyError, InputFile, type InlineKeyboard } from "grammy";
+import { Api, GrammyError, InputFile, type InlineKeyboard } from "grammy/web";
 
 // Everything the worker needs from Telegram, behind one interface so job
 // handlers are testable without the network.

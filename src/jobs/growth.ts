@@ -1,4 +1,4 @@
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard } from "grammy/web";
 import { answerQuestion } from "../assistant/assistant";
 import { issueLoginToken, loginUrl } from "../domain/auth";
 import { alsoBought, shopProducts } from "../domain/catalog";

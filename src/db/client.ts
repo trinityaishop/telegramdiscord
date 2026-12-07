@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import postgres from "postgres";
 
 // One narrow interface for all data access. Production uses postgres.js;
@@ -9,9 +10,9 @@ export interface Db {
 
 export function createPostgresDb(url: string, maxConnections = 5): Db {
   const requestScoped = process.env.POSTGRES_REQUEST_SCOPED === "true";
-  const connect = () => postgres(url, {
+  const connect = (connectionString = url, hyperdrive = false) => postgres(connectionString, {
     max: requestScoped ? 1 : maxConnections,
-    prepare: false, // required by Supabase's transaction pooler (port 6543)
+    prepare: hyperdrive, // Supabase's transaction pooler does not support prepared statements.
     idle_timeout: 20,
     connect_timeout: 10,
     // int8 → number. Telegram ids and cent amounts are far below 2^53.
@@ -20,7 +21,10 @@ export function createPostgresDb(url: string, maxConnections = 5): Db {
   const pool = requestScoped ? undefined : connect();
   return {
     async query<T>(text: string, params: unknown[] = []) {
-      const sql = pool ?? connect();
+      const binding = requestScoped
+        ? (getCloudflareContext().env as { HYPERDRIVE?: { connectionString: string } }).HYPERDRIVE
+        : undefined;
+      const sql = pool ?? connect(binding?.connectionString, Boolean(binding));
       try {
         return (await sql.unsafe(text, params as postgres.ParameterOrJSON<never>[])) as unknown as T[];
       } finally {

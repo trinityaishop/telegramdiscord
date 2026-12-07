@@ -1,4 +1,4 @@
-import { Bot, Context, InlineKeyboard } from "grammy";
+import { Bot, Context, InlineKeyboard } from "grammy/web";
 import type { Db } from "../db/client";
 import { issueLoginToken, loginUrl } from "../domain/auth";
 import { publishNow, scheduleDrop, setProductAsset, shopProduct, startFlashSale } from "../domain/catalog";

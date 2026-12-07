@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { webhookCallback } from "grammy";
+import { webhookCallback } from "grammy/web";
 import { createBot } from "../../../bot/bot";
 import { createLogger } from "../../../lib/log";
 import { container, drainQueue } from "../../../server/container";
