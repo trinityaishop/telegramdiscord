@@ -17,7 +17,7 @@ import { t } from "../i18n";
 import type { Logger } from "../lib/log";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
-import { EKLAS_PAGE_SIZE, eklasRetailStars, listEklasProducts } from "../suppliers/eklas";
+import { EKLAS_PAGE_SIZE, EklasCatalogError, eklasRetailStars, listEklasProducts } from "../suppliers/eklas";
 import type { TelegramGateway } from "../telegram/gateway";
 import {
   ADMIN_HELP, adminTry, parseAddKeys, parseCredit, parseCoupon, parseDays, parseFlash, parsePromo, parseSetFile,
@@ -263,8 +263,15 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
       const next = page < pages ? `
 Next: /eklas ${page + 1}${search ? " " + search : ""}` : "";
       return ctx.reply(`Eklas supplier catalog · page ${page}/${pages}\nSupplier costs and 5× retail prices in Stars\n\n${lines.join("\n")}${next}`);
-    } catch {
-      return ctx.reply("Eklas catalog unavailable. Check the API key or try again shortly.");
+    } catch (error) {
+      const reason = error instanceof EklasCatalogError ? error.reason : "unexpected";
+      const status = error instanceof EklasCatalogError ? error.status : undefined;
+      log.warn("eklas.catalog_failed", { reason, status });
+      if (status === 401 || status === 403) {
+        return ctx.reply(`Eklas denied catalog access (HTTP ${status}). Check the key and its access restrictions.`);
+      }
+      const detail = status ? `HTTP ${status}` : reason.replace("_", " ");
+      return ctx.reply(`Eklas catalog unavailable (${detail}). Please try again shortly.`);
     }
   });
   admin.command("stats", async (ctx) => ctx.reply(await statsReport(db), html));
