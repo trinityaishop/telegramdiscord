@@ -118,9 +118,13 @@ export async function addKeys(
 
 // ── Catalog management ──
 
-export type ProductInput = Omit<Product, "id" | "active" | "sort"> & {
+export type ProductInput = Omit<Product, "id" | "active" | "sort" | "supplier" | "supplier_product_id" | "preorder"> & {
   active?: boolean;
   sort?: number;
+  /** Ordinary products omit these; only kind "supplied" sets them. */
+  supplier?: Product["supplier"];
+  supplier_product_id?: number | null;
+  preorder?: boolean;
   free_sample?: boolean;
   watermark?: boolean;
   items?: { sku: string; qty: number }[]; // bundles only
@@ -128,18 +132,27 @@ export type ProductInput = Omit<Product, "id" | "active" | "sort"> & {
 
 export async function upsertProduct(db: Db, p: ProductInput): Promise<Product> {
   if (p.kind === "bundle" && !p.items?.length) throw new DomainError("INVALID_INPUT", "bundle needs items");
+  const supplier = p.supplier ?? null;
+  const supplierProductId = p.supplier_product_id ?? null;
+  const preorder = p.preorder ?? false;
+  if ((p.kind === "supplied") !== (supplier !== null)) throw new DomainError("INVALID_INPUT", "supplied products need a supplier, and only they may have one");
+  if (preorder && p.kind === "bundle") throw new DomainError("INVALID_INPUT", "a bundle cannot be a pre-order");
   const [row] = await db.query<Product>(
     `insert into products(sku, kind, title_en, title_es, description_en, description_es, price_cents,
-                          course_chat_id, image_url, active, sort, free_sample, watermark)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                          course_chat_id, image_url, active, sort, free_sample, watermark,
+                          supplier, supplier_product_id, preorder)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
      on conflict (sku) do update set kind = excluded.kind, title_en = excluded.title_en, title_es = excluded.title_es,
        description_en = excluded.description_en, description_es = excluded.description_es,
        price_cents = excluded.price_cents, course_chat_id = excluded.course_chat_id,
        image_url = excluded.image_url, active = excluded.active, sort = excluded.sort,
-       free_sample = excluded.free_sample, watermark = excluded.watermark
+       free_sample = excluded.free_sample, watermark = excluded.watermark,
+       supplier = excluded.supplier, supplier_product_id = excluded.supplier_product_id,
+       preorder = excluded.preorder
      returning *`,
     [p.sku, p.kind, p.title_en, p.title_es, p.description_en, p.description_es, p.price_cents,
-     p.course_chat_id, p.image_url, p.active ?? true, p.sort ?? 0, p.free_sample ?? false, p.watermark ?? false],
+     p.course_chat_id, p.image_url, p.active ?? true, p.sort ?? 0, p.free_sample ?? false, p.watermark ?? false,
+     supplier, supplierProductId, preorder],
   );
   if (p.kind === "bundle") {
     await db.query("delete from bundle_items where bundle_id = $1", [row.id]);

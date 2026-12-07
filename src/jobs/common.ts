@@ -4,6 +4,7 @@ import type { Lang } from "../domain/types";
 import { getUser } from "../domain/users";
 import type { Logger } from "../lib/log";
 import { PermanentTelegramError, type TelegramGateway } from "../telegram/gateway";
+import type { Fetcher } from "../suppliers/eklas-buyer";
 
 export interface WorkerDeps {
   db: Db;
@@ -11,6 +12,8 @@ export interface WorkerDeps {
   log: Logger;
   /** Optional: without it the AI assistant is simply off. */
   llm?: LlmClient;
+  /** Test seam for the Eklas HTTP client; production uses the global fetch. */
+  supplierFetch?: Fetcher;
   cfg: {
     keysEncryptionKey: string;
     vipChannelId: number;
@@ -19,6 +22,8 @@ export interface WorkerDeps {
     lowStockThreshold: number;
     appUrl: string;
     botUsername: string;
+    /** Upstream supplier key. Absent means supplied products cannot fulfil. */
+    eklasApiKey?: string;
   };
 }
 

@@ -1,4 +1,4 @@
-import { addKeysAction, saveProductAction, toggleProductAction } from "./actions";
+import { addKeysAction, releasePreordersAction, saveProductAction, testEklasAction, toggleProductAction } from "./actions";
 import { listProducts } from "../../domain/catalog";
 import { formatUsd } from "../../lib/money";
 import { container } from "../../server/container";
@@ -11,6 +11,7 @@ const FLASH: Record<string, string> = {
   keys: "Keys loaded.",
   shown: "Product is now visible in the shop.",
   hidden: "Product is hidden from the shop.",
+  released: "Pre-orders released into fulfilment.",
 };
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
@@ -20,7 +21,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const editing = sp.edit ? products.find((p) => p.sku === sp.edit) : undefined;
   // listProducts selects p.*, so the row carries these flags at runtime even though
   // the ProductWithStock type doesn't declare them.
-  const flags = editing as (typeof editing & { free_sample?: boolean; watermark?: boolean }) | undefined;
+  const flags = editing as (typeof editing & { free_sample?: boolean; watermark?: boolean; preorder?: boolean; supplier_product_id?: number | null }) | undefined;
   const v = (x: string | number | null | undefined) => (x === null || x === undefined ? "" : String(x));
 
   return (
@@ -32,6 +33,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {sp.ok && FLASH[sp.ok] && <div className="flash ok" role="status">{FLASH[sp.ok]}{sp.ok === "keys" ? ` Added ${sp.added ?? 0}, skipped ${sp.skipped ?? 0} duplicates.` : ""}</div>}
       {sp.err && <div className="flash err" role="alert">Could not save: {sp.err.replaceAll("_", " ").toLowerCase()}</div>}
+      {sp.ok === "released" && <div className="flash ok" role="status">Released {sp.released ?? 0} pre-order(s) into fulfilment.</div>}
+      {sp.eklas === "pass" && <div className="flash ok" role="status">Eklas key check: PASS.</div>}
+      {sp.eklas === "fail" && <div className="flash err" role="alert">Eklas key check: FAIL. Check the Worker secret EKLAS_API_KEY.</div>}
 
       <section className="panel stack">
         <h2 style={{ margin: 0 }}>Products</h2>
@@ -51,6 +55,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   <td>{p.active ? "Visible" : "Hidden"}</td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                     <a href={`/admin?edit=${encodeURIComponent(p.sku)}`}>Edit</a>
+                    {p.preorder && (
+                      <form action={releasePreordersAction} style={{ display: "inline", marginLeft: 12 }}>
+                        <input type="hidden" name="sku" value={p.sku} />
+                        <button type="submit" className="btn ghost">Release pre-orders</button>
+                      </form>
+                    )}
                     <form action={toggleProductAction} style={{ display: "inline", marginLeft: 12 }}>
                       <input type="hidden" name="sku" value={p.sku} />
                       <input type="hidden" name="active" value={p.active ? "false" : "true"} />
@@ -79,6 +89,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 <option value="course">Course (chat access)</option>
                 <option value="file">File (download)</option>
                 <option value="bundle">Bundle (several products)</option>
+                <option value="supplied">Supplied (bought from Eklas after payment)</option>
               </select>
             </label>
             <label>Title (English)<input name="title_en" required maxLength={120} defaultValue={v(editing?.title_en)} /></label>
@@ -90,13 +101,23 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <label>Course chat id (courses only)<input name="course_chat_id" inputMode="numeric" defaultValue={v(editing?.course_chat_id)} /></label>
             <label>Image link (https, optional)<input name="image_url" type="url" defaultValue={v(editing?.image_url)} /></label>
             <label>Bundle items (bundles only)<input name="items" placeholder="win11*1, office*1" /></label>
+            <label>Eklas product id (supplied only)<input name="supplier_product_id" inputMode="numeric" defaultValue={v(flags?.supplier_product_id)} /></label>
           </div>
           <div className="chips">
             <label><input type="checkbox" name="active" defaultChecked={editing ? editing.active : true} /> Visible in shop</label>
             <label><input type="checkbox" name="free_sample" defaultChecked={!!flags?.free_sample} /> Free sample (lead magnet)</label>
             <label><input type="checkbox" name="watermark" defaultChecked={!!flags?.watermark} /> Watermark PDFs per buyer</label>
+            <label><input type="checkbox" name="preorder" defaultChecked={!!flags?.preorder} /> Pre-order (charge now, deliver when released)</label>
           </div>
           <div><button type="submit" className="btn">{editing ? "Save changes" : "Create product"}</button></div>
+        </form>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Eklas connection</h2>
+        <p className="muted" style={{ margin: 0 }}>Checks the Worker&apos;s EKLAS_API_KEY against Eklas. Shows pass or fail only.</p>
+        <form action={testEklasAction}>
+          <button type="submit" className="btn">Test Eklas key</button>
         </form>
       </section>
 

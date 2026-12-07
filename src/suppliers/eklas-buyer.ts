@@ -124,3 +124,22 @@ export async function getEklasOrder(key: string, clientOrderId: string, fetchImp
     headers: headers(key, false),
   });
 }
+
+/**
+ * Confirms the API key is accepted (GET /v1/me). Used by the admin "Test Eklas key"
+ * button, which only reports pass or fail so the key is never echoed back.
+ */
+export async function checkEklasAccount(key: string, fetchImpl: Fetcher = fetch): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${EKLAS_BASE_URL}/me`, {
+      method: "GET",
+      headers: headers(key, false),
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new EklasOrderError("connection", { retryable: true });
+  }
+  if (!response.ok) throw await failure(response);
+}

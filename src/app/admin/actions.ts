@@ -3,8 +3,10 @@
 import { redirect } from "next/navigation";
 import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
+import { releasePreorders } from "../../domain/supplier";
 import { parseKeyLines, parseProductForm } from "../../domain/product-form";
 import { createLogger } from "../../lib/log";
+import { checkEklasAccount, EklasOrderError } from "../../suppliers/eklas-buyer";
 import { container } from "../../server/container";
 import { requireAdmin } from "../../server/session";
 
@@ -68,4 +70,40 @@ export async function toggleProductAction(form: FormData) {
   }
   log.info("product.toggled", { sku, active });
   back({ ok: active ? "shown" : "hidden" });
+}
+
+export async function releasePreordersAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.releasePreorders", userId: admin.id });
+  const sku = String(form.get("sku") ?? "").trim();
+  let released: number;
+  try {
+    released = await releasePreorders(container().db, sku);
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("preorders.released", { sku, released });
+  back({ ok: "released", released: String(released) });
+}
+
+/**
+ * Admin-only live check of the Eklas key from the Worker. The result is pass or fail
+ * only: the key and the upstream error body are never shown or stored in the URL.
+ */
+export async function testEklasAction() {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.testEklas", userId: admin.id });
+  const key = container().cfg.EKLAS_API_KEY;
+  if (!key) {
+    log.warn("eklas.check_failed", { reason: "not_configured" });
+    back({ eklas: "fail" });
+  }
+  try {
+    await checkEklasAccount(key);
+  } catch (e) {
+    log.warn("eklas.check_failed", { reason: e instanceof EklasOrderError ? e.code : "unknown" });
+    back({ eklas: "fail" });
+  }
+  log.info("eklas.check_passed", {});
+  back({ eklas: "pass" });
 }

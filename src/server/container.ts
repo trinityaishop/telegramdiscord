@@ -63,6 +63,7 @@ export function container(): Container {
       lowStockThreshold: cfg.LOW_STOCK_THRESHOLD,
       appUrl: cfg.APP_URL,
       botUsername: cfg.TELEGRAM_BOT_USERNAME,
+      eklasApiKey: cfg.EKLAS_API_KEY,
     },
   };
   return instance;

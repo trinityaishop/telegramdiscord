@@ -7,7 +7,7 @@ import type { ProductKind } from "./types";
 // can be unit-tested without a database. Every failure is an INVALID_INPUT
 // DomainError, which the actions layer maps to a flash message.
 
-const KINDS: readonly ProductKind[] = ["key", "course", "file", "bundle"];
+const KINDS: readonly ProductKind[] = ["key", "course", "file", "bundle", "supplied"];
 const SKU = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const MAX_USD_CENTS = 10_000_000; // $100,000 — a sanity cap, not a business rule
 
@@ -41,7 +41,7 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
   if (!SKU.test(sku)) bad("sku: letters, numbers, - or _ only (max 64 characters)");
 
   const kind = (f.kind ?? "") as ProductKind;
-  if (!KINDS.includes(kind)) bad("kind must be key, course, file or bundle");
+  if (!KINDS.includes(kind)) bad("kind must be key, course, file, bundle or supplied");
 
   const title_en = (f.title_en ?? "").trim();
   if (!title_en || title_en.length > 120) bad("English title is required (max 120 characters)");
@@ -55,6 +55,17 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
   const sortRaw = (f.sort ?? "").trim();
   const sort = sortRaw === "" ? 0 : Number(sortRaw);
   if (!Number.isSafeInteger(sort) || sort < 0 || sort > 10_000) bad("sort must be a whole number from 0 to 10000");
+
+  // A supplied product is bought from Eklas after payment, so it needs the upstream id.
+  const supplierIdRaw = (f.supplier_product_id ?? "").trim();
+  const supplier_product_id = supplierIdRaw === "" ? null : Number(supplierIdRaw);
+  if (kind === "supplied") {
+    if (supplier_product_id === null || !Number.isSafeInteger(supplier_product_id) || supplier_product_id <= 0) {
+      bad("a supplied product needs its Eklas product id (a whole number)");
+    }
+  } else if (supplier_product_id !== null) {
+    bad("only supplied products take an Eklas product id");
+  }
 
   const imageRaw = (f.image_url ?? "").trim();
   if (imageRaw && !/^https:\/\/\S+$/.test(imageRaw)) bad("image must be an https:// link");
@@ -74,6 +85,9 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
     free_sample: f.free_sample === "on",
     watermark: f.watermark === "on",
     items: kind === "bundle" ? parseBundleItems(f.items ?? "") : undefined,
+    supplier: kind === "supplied" ? "eklas" : null,
+    supplier_product_id: kind === "supplied" ? supplier_product_id : null,
+    preorder: f.preorder === "on",
   };
 }
 

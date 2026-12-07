@@ -12,7 +12,7 @@ export interface User {
   next_topup_bonus_percent: number;
 }
 
-export type ProductKind = "key" | "course" | "bundle" | "file";
+export type ProductKind = "key" | "course" | "bundle" | "file" | "supplied";
 
 export interface Product {
   id: string;
@@ -27,6 +27,11 @@ export interface Product {
   image_url: string | null;
   active: boolean;
   sort: number;
+  /** Upstream seller for kind "supplied"; null for everything we hold ourselves. */
+  supplier: "eklas" | null;
+  supplier_product_id: number | null;
+  /** Taken and charged now, fulfilled only when an admin releases it. */
+  preorder: boolean;
 }
 
 export interface ProductWithStock extends Product {
