@@ -1,0 +1,114 @@
+import { addKeysAction, saveProductAction, toggleProductAction } from "./actions";
+import { listProducts } from "../../domain/catalog";
+import { formatUsd } from "../../lib/money";
+import { container } from "../../server/container";
+import { requireAdmin } from "../../server/session";
+
+export const dynamic = "force-dynamic";
+
+const FLASH: Record<string, string> = {
+  saved: "Product saved.",
+  keys: "Keys loaded.",
+  shown: "Product is now visible in the shop.",
+  hidden: "Product is hidden from the shop.",
+};
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  const admin = await requireAdmin();
+  const sp = await searchParams;
+  const products = await listProducts(container().db, { includeInactive: true });
+  const editing = sp.edit ? products.find((p) => p.sku === sp.edit) : undefined;
+  // listProducts selects p.*, so the row carries these flags at runtime even though
+  // the ProductWithStock type doesn't declare them.
+  const flags = editing as (typeof editing & { free_sample?: boolean; watermark?: boolean }) | undefined;
+  const v = (x: string | number | null | undefined) => (x === null || x === undefined ? "" : String(x));
+
+  return (
+    <main className="wrap stack" style={{ padding: "32px 0", gap: 24 }}>
+      <header>
+        <h1 style={{ margin: 0 }}>Shop admin</h1>
+        <p className="muted" style={{ margin: "4px 0 0" }}>Signed in as {admin.first_name ?? admin.username ?? admin.id}. Changes go live immediately.</p>
+      </header>
+
+      {sp.ok && FLASH[sp.ok] && <div className="flash ok" role="status">{FLASH[sp.ok]}{sp.ok === "keys" ? ` Added ${sp.added ?? 0}, skipped ${sp.skipped ?? 0} duplicates.` : ""}</div>}
+      {sp.err && <div className="flash err" role="alert">Could not save: {sp.err.replaceAll("_", " ").toLowerCase()}</div>}
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Products</h2>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr><th align="left">SKU</th><th align="left">Title</th><th align="left">Kind</th><th align="right">Price</th><th align="right">Stock</th><th align="left">Status</th><th /></tr>
+            </thead>
+            <tbody>
+              {products.map((p) => (
+                <tr key={p.id} style={{ borderTop: "1px solid var(--line, #2a2a2a)" }}>
+                  <td><code>{p.sku}</code></td>
+                  <td>{p.title_en}</td>
+                  <td>{p.kind}</td>
+                  <td align="right">{formatUsd(p.price_cents)}</td>
+                  <td align="right">{p.available === null ? "∞" : p.available}</td>
+                  <td>{p.active ? "Visible" : "Hidden"}</td>
+                  <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                    <a href={`/admin?edit=${encodeURIComponent(p.sku)}`}>Edit</a>
+                    <form action={toggleProductAction} style={{ display: "inline", marginLeft: 12 }}>
+                      <input type="hidden" name="sku" value={p.sku} />
+                      <input type="hidden" name="active" value={p.active ? "false" : "true"} />
+                      <button type="submit" className="btn ghost">{p.active ? "Hide" : "Show"}</button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+              {products.length === 0 && <tr><td colSpan={7} className="muted">No products yet. Add the first one below.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>{editing ? `Edit ${editing.sku}` : "Add a product"}</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Keys and files are added separately below. Bundles list their parts as <code>sku*qty</code>, separated by commas. Price is in US dollars.
+        </p>
+        <form action={saveProductAction} className="stack" style={{ gap: 12 }}>
+          <div className="two">
+            <label>SKU (unique, used in links)<input name="sku" required defaultValue={v(editing?.sku)} readOnly={!!editing} pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" /></label>
+            <label>Kind
+              <select name="kind" defaultValue={editing?.kind ?? "key"}>
+                <option value="key">Key (license codes)</option>
+                <option value="course">Course (chat access)</option>
+                <option value="file">File (download)</option>
+                <option value="bundle">Bundle (several products)</option>
+              </select>
+            </label>
+            <label>Title (English)<input name="title_en" required maxLength={120} defaultValue={v(editing?.title_en)} /></label>
+            <label>Title (Spanish, optional)<input name="title_es" maxLength={120} defaultValue={v(editing?.title_es)} /></label>
+            <label>Price (USD)<input name="price_usd" required inputMode="decimal" placeholder="19.90" defaultValue={editing ? (editing.price_cents / 100).toFixed(2) : ""} /></label>
+            <label>Sort order (lower first)<input name="sort" inputMode="numeric" defaultValue={v(editing?.sort ?? 0)} /></label>
+            <label>Description (English)<textarea name="description_en" rows={3} defaultValue={v(editing?.description_en)} /></label>
+            <label>Description (Spanish)<textarea name="description_es" rows={3} defaultValue={v(editing?.description_es)} /></label>
+            <label>Course chat id (courses only)<input name="course_chat_id" inputMode="numeric" defaultValue={v(editing?.course_chat_id)} /></label>
+            <label>Image link (https, optional)<input name="image_url" type="url" defaultValue={v(editing?.image_url)} /></label>
+            <label>Bundle items (bundles only)<input name="items" placeholder="win11*1, office*1" /></label>
+          </div>
+          <div className="chips">
+            <label><input type="checkbox" name="active" defaultChecked={editing ? editing.active : true} /> Visible in shop</label>
+            <label><input type="checkbox" name="free_sample" defaultChecked={!!flags?.free_sample} /> Free sample (lead magnet)</label>
+            <label><input type="checkbox" name="watermark" defaultChecked={!!flags?.watermark} /> Watermark PDFs per buyer</label>
+          </div>
+          <div><button type="submit" className="btn">{editing ? "Save changes" : "Create product"}</button></div>
+        </form>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Load keys</h2>
+        <p className="muted" style={{ margin: 0 }}>One key per line. Duplicates and keys already in the database are skipped. Keys are encrypted before they are stored.</p>
+        <form action={addKeysAction} className="stack" style={{ gap: 12 }}>
+          <label>Product SKU<input name="sku" required /></label>
+          <label>Keys<textarea name="keys" rows={6} required placeholder={"XXXXX-XXXXX-XXXXX\nYYYYY-YYYYY-YYYYY"} /></label>
+          <div><button type="submit" className="btn">Load keys</button></div>
+        </form>
+      </section>
+    </main>
+  );
+}

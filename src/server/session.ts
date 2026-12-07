@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS } from "../domain/auth";
 import type { User } from "../domain/types";
 import { getUser } from "../domain/users";
@@ -17,6 +17,13 @@ export async function currentUser(): Promise<User | null> {
 export async function requireUser(): Promise<User> {
   const user = await currentUser();
   if (!user) redirect("/signin");
+  return user;
+}
+
+/** Admin = a signed-in Telegram user listed in ADMIN_IDS. Non-admins get a 404, not a hint that the page exists. */
+export async function requireAdmin(): Promise<User> {
+  const user = await requireUser();
+  if (!container().cfg.ADMIN_IDS.includes(user.id)) notFound();
   return user;
 }
 

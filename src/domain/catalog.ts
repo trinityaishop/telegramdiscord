@@ -152,6 +152,12 @@ export async function upsertProduct(db: Db, p: ProductInput): Promise<Product> {
   return row;
 }
 
+/** Hide or show a product in the storefront without deleting it (orders and keys stay intact). */
+export async function setProductActive(db: Db, sku: string, active: boolean): Promise<void> {
+  const rows = await db.query<{ id: string }>("update products set active = $2 where sku = $1 returning id", [sku, active]);
+  if (rows.length === 0) throw new DomainError("NOT_FOUND", `unknown sku ${sku}`);
+}
+
 /** Flash sale: temporary price, announced in the free channel and to recent viewers. */
 export async function startFlashSale(db: Db, sku: string, priceCents: number, hours: number): Promise<{ product: Product; nudged: number }> {
   if (!Number.isSafeInteger(priceCents) || priceCents <= 0 || !(hours > 0 && hours <= 168)) {

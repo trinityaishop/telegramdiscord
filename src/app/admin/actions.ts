@@ -1,0 +1,71 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { DomainError } from "../../db/client";
+import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
+import { parseKeyLines, parseProductForm } from "../../domain/product-form";
+import { createLogger } from "../../lib/log";
+import { container } from "../../server/container";
+import { requireAdmin } from "../../server/session";
+
+// Admin writes. Same rule as the storefront actions: authenticate → validate →
+// call one domain function → redirect with a flash. Only requireAdmin() gates
+// these, so a non-admin POST cannot reach the domain layer.
+
+// Explicit `never` so TypeScript knows control stops here in the catch blocks.
+function back(params: Record<string, string>): never {
+  return redirect(`/admin?${new URLSearchParams(params)}`);
+}
+
+function fields(form: FormData): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of form.entries()) if (typeof v === "string") out[k] = v;
+  return out;
+}
+
+function failureCode(err: unknown): string {
+  if (err instanceof DomainError) return err.code;
+  throw err; // unexpected → Next error boundary, logged there
+}
+
+export async function saveProductAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.saveProduct", userId: admin.id });
+  try {
+    const input = parseProductForm(fields(form));
+    const product = await upsertProduct(container().db, input);
+    log.info("product.saved", { sku: product.sku, kind: product.kind, cents: product.price_cents });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "saved" });
+}
+
+export async function addKeysAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.addKeys", userId: admin.id });
+  const sku = String(form.get("sku") ?? "").trim();
+  let result: { added: number; skipped: number };
+  try {
+    const keys = parseKeyLines(String(form.get("keys") ?? ""));
+    result = await addKeys(container().db, sku, keys, container().cfg.KEYS_ENCRYPTION_KEY);
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("keys.loaded", { sku, added: result.added, skipped: result.skipped });
+  back({ ok: "keys", added: String(result.added), skipped: String(result.skipped) });
+}
+
+export async function toggleProductAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.toggleProduct", userId: admin.id });
+  const sku = String(form.get("sku") ?? "").trim();
+  const active = form.get("active") === "true";
+  try {
+    await setProductActive(container().db, sku, active);
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("product.toggled", { sku, active });
+  back({ ok: active ? "shown" : "hidden" });
+}
