@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
+import { cancelPost, schedulePost } from "../../domain/channel-posts";
 import { checkOrderNow, refundOrder, releaseOrder, releasePreorders } from "../../domain/supplier";
 import { parseKeyLines, parseProductForm } from "../../domain/product-form";
 import { createLogger } from "../../lib/log";
@@ -126,4 +127,37 @@ export async function pendingOrderAction(form: FormData) {
   }
   log.info("order.handled", { orderId, op });
   back({ ok: "order" });
+}
+
+/** Schedules a channel post. The send time comes from the admin's Bogotá wall-clock input (UTC−5, no DST). */
+export async function scheduleChannelPostAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.scheduleChannelPost", userId: admin.id });
+  const when = String(form.get("send_at") ?? "").trim();
+  const sendAt = new Date(`${when}:00-05:00`);
+  try {
+    const id = await schedulePost(container().db, {
+      channel: String(form.get("channel") ?? ""),
+      bodyHtml: String(form.get("body") ?? ""),
+      imageUrl: String(form.get("image_url") ?? "").trim() || null,
+      sendAt,
+    });
+    log.info("channel_post.scheduled", { postId: id, sendAt: sendAt.toISOString() });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "scheduled" });
+}
+
+export async function cancelChannelPostAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.cancelChannelPost", userId: admin.id });
+  const postId = String(form.get("post_id") ?? "").trim();
+  try {
+    const cancelled = await cancelPost(container().db, postId);
+    log.info("channel_post.cancel", { postId, cancelled });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "cancelled" });
 }

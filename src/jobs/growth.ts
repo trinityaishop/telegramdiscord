@@ -7,6 +7,7 @@ import { getBalanceCents, getUser } from "../domain/users";
 import { t } from "../i18n";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
+import { PermanentTelegramError } from "../telegram/gateway";
 import { alertAdmins, langOf, num, str, tolerateBlocked, type JobHandler, type WorkerDeps } from "./common";
 
 // Growth jobs: nudges, referral rewards, review requests, channel posts, AI replies.
@@ -119,6 +120,28 @@ export const growthHandlers: Record<string, JobHandler> = {
     await tolerateBlocked(deps, row.user_id, () =>
       deps.tg.send(row.user_id, t(row.lang).reviewAsk(escapeHtml(titleOf(row, row.lang))), kb),
     );
+  },
+
+  /** Publishes one admin-scheduled post. Skips it unless it is still scheduled (cancel wins). */
+  async channel_custom(p, deps) {
+    const postId = str(p.post_id, "post_id");
+    const [row] = await deps.db.query<{ channel: "free" | "vip"; body_html: string; image_url: string | null; status: string }>(
+      "select channel, body_html, image_url, status from channel_posts where id = $1",
+      [postId],
+    );
+    if (!row || row.status !== "scheduled") return;
+    const chatId = row.channel === "vip" ? deps.cfg.vipChannelId : deps.cfg.freeChannelId;
+    try {
+      await deps.tg.post(chatId, row.body_html, { imageUrl: row.image_url });
+    } catch (err) {
+      // Telegram refused for good (bot removed from channel, bad markup): retrying cannot help.
+      if (!(err instanceof PermanentTelegramError)) throw err;
+      await deps.db.query("update channel_posts set status = 'failed', last_error = $2 where id = $1", [postId, err.message.slice(0, 500)]);
+      await alertAdmins(deps, `Scheduled channel post ${escapeHtml(postId)} failed: ${escapeHtml(err.message)}`);
+      return;
+    }
+    await deps.db.query("update channel_posts set status = 'sent', sent_at = now() where id = $1", [postId]);
+    deps.log.info("channel_post.sent", { postId, channel: row.channel });
   },
 
   async channel_post(p, deps) {

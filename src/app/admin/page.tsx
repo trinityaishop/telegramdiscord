@@ -1,4 +1,5 @@
-import { addKeysAction, pendingOrderAction, releasePreordersAction, saveProductAction, testEklasAction, toggleProductAction } from "./actions";
+import { addKeysAction, cancelChannelPostAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { listPosts } from "../../domain/channel-posts";
 import { listPendingOrders } from "../../domain/supplier";
 import { listProducts } from "../../domain/catalog";
 import { formatUsd } from "../../lib/money";
@@ -21,6 +22,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const products = await listProducts(container().db, { includeInactive: true });
   const pending = await listPendingOrders(container().db);
+  const posts = await listPosts(container().db);
   const editing = sp.edit ? products.find((p) => p.sku === sp.edit) : undefined;
   // listProducts selects p.*, so the row carries these flags at runtime even though
   // the ProductWithStock type doesn't declare them.
@@ -166,6 +168,45 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <form action={testEklasAction}>
           <button type="submit" className="btn">Test supplier key</button>
         </form>
+      </section>
+
+      {sp.ok === "scheduled" && <div className="flash ok" role="status">Post scheduled.</div>}
+      {sp.ok === "cancelled" && <div className="flash ok" role="status">Post cancelled.</div>}
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Channel posts</h2>
+        <p className="muted" style={{ margin: 0 }}>Schedule a post to the free or VIP channel. Send time is Bogotá time. A cancelled post is never sent.</p>
+        <form action={scheduleChannelPostAction} className="stack" style={{ gap: 12 }}>
+          <label>Channel
+            <select name="channel" defaultValue="free"><option value="free">Free channel</option><option value="vip">VIP channel</option></select>
+          </label>
+          <label>Text (Telegram HTML: b, i, a href)<textarea name="body" rows={5} required maxLength={4096} /></label>
+          <label>Image link (https, optional)<input name="image_url" type="url" /></label>
+          <label>Send at (Bogotá time)<input name="send_at" type="datetime-local" required /></label>
+          <div><button type="submit" className="btn">Schedule post</button></div>
+        </form>
+        <table>
+          <thead><tr><th>Send at (Bogotá)</th><th>Channel</th><th>Status</th><th>Text</th><th /></tr></thead>
+          <tbody>
+            {posts.length === 0 && <tr><td colSpan={5} className="muted">No posts yet.</td></tr>}
+            {posts.map((post) => (
+              <tr key={post.id}>
+                <td>{new Date(post.send_at).toLocaleString("en-US", { timeZone: "America/Bogota" })}</td>
+                <td>{post.channel}</td>
+                <td>{post.status}{post.last_error ? ` · ${post.last_error}` : ""}</td>
+                <td style={{ maxWidth: 360 }}>{post.body_html.slice(0, 120)}</td>
+                <td>
+                  {post.status === "scheduled" && (
+                    <form action={cancelChannelPostAction}>
+                      <input type="hidden" name="post_id" value={post.id} />
+                      <button type="submit" className="btn">Cancel</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
       <section className="panel stack">
