@@ -3,7 +3,7 @@ import { titleOf, type Payment } from "../domain/types";
 import { getBalanceCents } from "../domain/users";
 import { getMembership, isVipActive } from "../domain/vip";
 import { snowflakeOf } from "../discord/users";
-import { DiscordUnreachableError, linkButtons, type DiscordGateway } from "../discord/rest";
+import { DiscordUnreachableError, linkButtons, type DiscordButton, type DiscordGateway } from "../discord/rest";
 import type { DiscordConfig } from "../server/container";
 import { issueLoginToken, loginUrl } from "../domain/auth";
 import { shopProducts } from "../domain/catalog";
@@ -12,7 +12,8 @@ import { t } from "../i18n";
 import { formatUsd } from "../lib/money";
 import { decryptSecret } from "../lib/security";
 import { watermarkPdf } from "../lib/watermark";
-import { num, str, type JobHandler, type WorkerDeps } from "./common";
+import { htmlToMarkdown } from "../discord/format";
+import { langOf, num, str, type JobHandler, type WorkerDeps } from "./common";
 
 // Discord delivery/notify/VIP handlers — the Discord counterparts of the
 // Telegram handlers. Selected per job by the user's platform (see dispatch.ts).
@@ -39,9 +40,58 @@ async function webLink(deps: WorkerDeps, userId: number, path: string): Promise<
   return loginUrl(deps.cfg.appUrl, await issueLoginToken(deps.db, userId), path);
 }
 
-const strip = (html: string) => html.replace(/<\/?b>/g, "**").replace(/<\/?i>/g, "_").replace(/<code>/g, "`").replace(/<\/code>/g, "`");
 
 export const discordHandlers: Record<string, JobHandler> = {
+  async admin_credit_notice(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const userId = num(p.user_id, "user_id");
+    const snowflake = await snowflakeOf(deps.db, userId);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, userId);
+    const balance = await getBalanceCents(deps.db, userId);
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).topupCredited(num(p.cents, "cents"), balance))));
+  },
+
+  async referral_reward(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const userId = num(p.user_id, "user_id");
+    const snowflake = await snowflakeOf(deps.db, userId);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, userId);
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).referralReward(num(p.cents, "cents")))));
+  },
+
+  async vip_reminder(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const userId = num(p.user_id, "user_id");
+    const snowflake = await snowflakeOf(deps.db, userId);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, userId);
+    const body = htmlToMarkdown(t(lang).vipReminder(new Date(str(p.expires_at, "expires_at")), Boolean(p.auto_renew)));
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, `${body}\n${t(lang).vipManage}: \`/vip\``));
+  },
+
+  /** Rating buttons go out as a DM; clicks come back as component interactions "rv:<orderId>:<n>". */
+  async review_request(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const orderId = str(p.order_id, "order_id");
+    const [row] = await deps.db.query<{ user_id: number; title_en: string; title_es: string; reviewed: boolean }>(
+      `select o.user_id, pr.title_en, pr.title_es,
+              exists (select 1 from reviews r where r.order_id = o.id) as reviewed
+         from orders o join products pr on pr.id = o.product_id where o.id = $1`,
+      [orderId],
+    );
+    if (!row || row.reviewed) return;
+    const snowflake = await snowflakeOf(deps.db, row.user_id);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, row.user_id);
+    const title = titleOf(row, lang);
+    const buttons: DiscordButton[] = [1, 2, 3, 4, 5].map((n) => ({ type: 2, style: 1, label: `${n}⭐`, custom_id: `rv:${orderId}:${n}` }));
+    await tolerateDm(deps, row.user_id, () =>
+      deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).reviewAsk(title)), [{ type: 1, components: buttons }]),
+    );
+  },
+
   async deliver_order(p, baseDeps) {
     const deps = requireDiscord(baseDeps);
     const g: DiscordGateway = deps.discord.gateway;
@@ -76,7 +126,7 @@ export const discordHandlers: Record<string, JobHandler> = {
         const bytes = order.is_pdf && order.watermark
           ? await watermarkPdf(raw, `@${order.username ?? "user"} · id${order.user_id} · not for redistribution`)
           : raw;
-        await g.dmFile(snowflake, name, bytes, `✅ **${title}** — ${strip(tx.fileDeliveredPlain(""))}`);
+        await g.dmFile(snowflake, name, bytes, `✅ **${title}** — ${htmlToMarkdown(tx.fileDeliveredPlain(""))}`);
       } else {
         // course: Discord has no channel-invite equivalent here; point to the web.
         const link = await webLink(deps, order.user_id, "/orders");
@@ -96,7 +146,7 @@ export const discordHandlers: Record<string, JobHandler> = {
     const [{ lang }] = await deps.db.query<{ lang: "en" | "es" }>("select lang from users where id = $1", [pay.user_id]);
     const balance = await getBalanceCents(deps.db, pay.user_id);
     const bonus = Number(p.bonus_cents ?? 0);
-    await tolerateDm(deps, pay.user_id, () => deps.discord.gateway.dm(snowflake, strip(t(lang).topupCredited(pay.price_cents, balance, bonus))));
+    await tolerateDm(deps, pay.user_id, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).topupCredited(pay.price_cents, balance, bonus))));
   },
 
   async vip_activated(p, baseDeps) {
@@ -113,7 +163,7 @@ export const discordHandlers: Record<string, JobHandler> = {
         throw err; // retry via the worker
       });
     }
-    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, strip(p.renewal ? t(lang).vipRenewed(until) : t(lang).vipWelcome(until, ""))));
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(p.renewal ? t(lang).vipRenewed(until) : t(lang).vipWelcome(until, ""))));
   },
 
   async vip_kick(p, baseDeps) {
@@ -126,7 +176,7 @@ export const discordHandlers: Record<string, JobHandler> = {
       await deps.discord.gateway.revokeRole(deps.discord.guildId, snowflake, deps.discord.vipRoleId);
     }
     const [{ lang }] = await deps.db.query<{ lang: "en" | "es" }>("select lang from users where id = $1", [userId]);
-    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, strip(t(lang).vipExpired)));
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).vipExpired)));
     deps.log.info("discord.vip_removed", { userId });
   },
 
@@ -144,7 +194,7 @@ export const discordHandlers: Record<string, JobHandler> = {
     if (related.length === 0) return;
     const buttons: { label: string; url: string }[] = [];
     for (const prod of related) buttons.push({ label: `${titleOf(prod, u.lang).slice(0, 30)} · ${formatUsd(prod.price_cents)}`, url: await webLink(deps, order.user_id, `/product/${encodeURIComponent(prod.sku)}`) });
-    await tolerateDm(deps, order.user_id, () => deps.discord.gateway.dm(snowflake, strip(t(u.lang).upsellHeader), linkButtons(buttons)));
+    await tolerateDm(deps, order.user_id, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(u.lang).upsellHeader), linkButtons(buttons)));
   },
 
   async nudge(p, baseDeps) {
@@ -173,6 +223,6 @@ export const discordHandlers: Record<string, JobHandler> = {
         : tx.nudgeViewedReady(title, formatUsd(product.price_cents));
       buttons.push({ label: tx.btnBuyNow, url: await webLink(deps, userId, `/product/${encodeURIComponent(product.sku)}`) });
     }
-    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, strip(text), buttons.length ? linkButtons(buttons) : undefined));
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(text), buttons.length ? linkButtons(buttons) : undefined));
   },
 };

@@ -21,14 +21,14 @@ export class DiscordUnreachableError extends Error {
   }
 }
 
+/** Action row of buttons: link buttons open a URL; custom-id buttons send an interaction back to us. */
+export type DiscordButton =
+  | { type: 2; style: 5; label: string; url: string }
+  | { type: 2; style: 1 | 2 | 3; label: string; custom_id: string };
+
 export interface DiscordComponent {
   type: 1; // action row
-  components: {
-    type: 2; // button
-    style: 5; // link
-    label: string;
-    url: string;
-  }[];
+  components: DiscordButton[];
 }
 
 export function linkButtons(buttons: { label: string; url: string }[]): DiscordComponent[] {

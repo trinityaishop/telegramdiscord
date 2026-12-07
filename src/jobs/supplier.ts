@@ -1,3 +1,4 @@
+import { htmlToMarkdown } from "../discord/format";
 import type { Db } from "../db/client";
 import { markDelivered } from "../domain/orders";
 import type { Lang } from "../domain/types";
@@ -58,14 +59,6 @@ function requireEklasKey(deps: WorkerDeps): string {
   return deps.cfg.eklasApiKey;
 }
 
-/** Discord messages are Markdown; our notices are HTML. Only the tags we actually send are converted. */
-function htmlToMarkdown(html: string): string {
-  return html
-    .replace(/<pre>([\s\S]*?)<\/pre>/g, "```\n$1\n```")
-    .replace(/<b>([\s\S]*?)<\/b>/g, "**$1**")
-    .replace(/<s>([\s\S]*?)<\/s>/g, "~~$1~~")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
 
 /**
  * Messages a buyer on their own platform: a Telegram chat, or a Discord DM. A buyer

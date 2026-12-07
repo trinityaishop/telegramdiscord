@@ -79,15 +79,15 @@ export const DISCORD_GUILD = "100000000000000001";
 export const DISCORD_VIP_ROLE = "200000000000000002";
 
 export function fakeDiscord(opts: { assetBytes?: Uint8Array; members?: string[]; unreachable?: string[] } = {}) {
-  const dms: { snowflake: string; content: string }[] = [];
+  const dms: { snowflake: string; content: string; components?: unknown[] }[] = [];
   const files: { snowflake: string; filename: string; bytes: Uint8Array }[] = [];
   const announces: { channelId: string; content: string }[] = [];
   const grants: { snowflake: string; roleId: string }[] = [];
   const revokes: { snowflake: string; roleId: string }[] = [];
   const gateway = {
-    async dm(snowflake: string, content: string) {
+    async dm(snowflake: string, content: string, components?: unknown[]) {
       if (opts.unreachable?.includes(snowflake)) { const { DiscordUnreachableError } = await import("../src/discord/rest"); throw new DiscordUnreachableError("closed"); }
-      dms.push({ snowflake, content });
+      dms.push({ snowflake, content, components });
     },
     async dmFile(snowflake: string, filename: string, bytes: Uint8Array) { files.push({ snowflake, filename, bytes }); },
     async announce(channelId: string, content: string) { announces.push({ channelId, content }); },

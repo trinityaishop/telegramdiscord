@@ -4,6 +4,7 @@ import { issueLoginToken, loginUrl } from "../domain/auth";
 import { shopProducts } from "../domain/catalog";
 import { quoteCoupon } from "../domain/coupons";
 import { listOrders, purchase } from "../domain/orders";
+import { recordRating } from "../domain/reviews";
 import { claimFreeSample, getFreeSample, hasClaimed } from "../domain/samples";
 import { buyVip, getMembership, isVipActive, listPlans } from "../domain/vip";
 import { titleOf, type User } from "../domain/types";
@@ -101,6 +102,7 @@ async function handleComponent(i: Interaction, deps: Deps, user: User): Promise<
     case "vipbuy": return vipBuy(deps, user, arg);
     case "claimfree": return freeSample(deps, user);
     case "shop": return shopList(deps, user);
+    case "rv": return rate(deps, user, arg);
     default: return ephemeral(t(user.lang).errors.GENERIC);
   }
 }
@@ -234,6 +236,18 @@ async function vipBuy(deps: Deps, user: User, planId: string): Promise<object> {
   deps.log.info("discord.vip", { userId: user.id, planId });
   // The worker grants the Discord role on the vip_activated job.
   return ephemeral(`👑 ${t(user.lang).vipRenewed(m.expires_at)}`.replace(/<\/?b>/g, "**"));
+}
+
+/** A star rating from the review DM. The order must belong to the clicker (checked in recordRating). */
+async function rate(deps: Deps, user: User, arg: string): Promise<object> {
+  const [orderId, n] = arg.split(":");
+  const rating = Number(n);
+  if (!/^[0-9a-f-]{36}$/i.test(orderId ?? "") || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return ephemeral(t(user.lang).errors.GENERIC);
+  }
+  const result = await recordRating(deps.db, user.id, orderId, rating);
+  if (result === "not_found") return ephemeral(t(user.lang).errors.GENERIC);
+  return ephemeral(t(user.lang).reviewThanks);
 }
 
 async function freeSample(deps: Deps, user: User): Promise<object> {

@@ -7,6 +7,8 @@ import { getBalanceCents, getUser } from "../domain/users";
 import { t } from "../i18n";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
+import { htmlToMarkdown } from "../discord/format";
+import { linkButtons } from "../discord/rest";
 import { PermanentTelegramError } from "../telegram/gateway";
 import { alertAdmins, langOf, num, str, tolerateBlocked, type JobHandler, type WorkerDeps } from "./common";
 
@@ -29,6 +31,22 @@ const fmtEnds = (d: Date, lang: Lang) =>
   d.toLocaleString(lang === "es" ? "es-CO" : "en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
 
 const stars = (n: number) => "⭐".repeat(n);
+
+/**
+ * Free-channel posts also go to the Discord announce channel (plain Markdown, one link button).
+ * Runs after the Telegram post succeeded, and a Discord failure never retries the Telegram post,
+ * so a flaky Discord API can't cause duplicate Telegram posts.
+ */
+async function mirrorToDiscord(deps: WorkerDeps, html: string, url?: string | null): Promise<void> {
+  const d = deps.discord;
+  if (!d?.announceChannelId) return;
+  const components = url ? linkButtons([{ label: "Open · Abrir", url }]) : undefined;
+  try {
+    await d.gateway.announce(d.announceChannelId, htmlToMarkdown(html), components);
+  } catch (err) {
+    deps.log.warn("discord.announce_failed", { err: String(err) });
+  }
+}
 
 /** Bilingual product card for channels (the audience is mixed). */
 function productCaption(p: ShopProduct, header: { es: string; en: string }, extra: { es?: string; en?: string } = {}): string {
@@ -141,6 +159,7 @@ export const growthHandlers: Record<string, JobHandler> = {
       return;
     }
     await deps.db.query("update channel_posts set status = 'sent', sent_at = now() where id = $1", [postId]);
+    if (row.channel === "free") await mirrorToDiscord(deps, row.body_html);
     deps.log.info("channel_post.sent", { postId, channel: row.channel });
   },
 
@@ -161,6 +180,7 @@ export const growthHandlers: Record<string, JobHandler> = {
       const html = `${stars(r.rating)}\n<b>${escapeHtml(r.title_es)}</b> · ${escapeHtml(r.title_en)}\n— ${who} ✅ Compra verificada · Verified purchase`;
       const kb = product ? new InlineKeyboard().url(`🛒 ${formatUsd(product.price_cents)}`, deepLink(deps, product.sku)) : undefined;
       await deps.tg.post(free, html, { keyboard: kb });
+      await mirrorToDiscord(deps, html);
       return;
     }
 
@@ -183,6 +203,7 @@ export const growthHandlers: Record<string, JobHandler> = {
         keyboard: new InlineKeyboard().url(`🛒 ${formatUsd(product.price_cents)}`, deepLink(deps, product.sku)),
         imageUrl: product.image_url,
       });
+      await mirrorToDiscord(deps, caption, `${deps.cfg.appUrl}${productPath(product)}`);
       return;
     }
 
@@ -220,6 +241,7 @@ export const growthHandlers: Record<string, JobHandler> = {
       keyboard: new InlineKeyboard().url(`🛒 ${formatUsd(product.price_cents)}`, deepLink(deps, product.sku)),
       imageUrl: product.image_url,
     });
+    await mirrorToDiscord(deps, productCaption(product, header, extra), `${deps.cfg.appUrl}${productPath(product)}`);
   },
 
   async assistant_reply(p, deps) {
