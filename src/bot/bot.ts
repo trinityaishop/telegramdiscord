@@ -27,6 +27,7 @@ import {
   runAddKeys, runCredit, runProduct, setBanned, statsReport, stockReport,
 } from "./admin";
 import { decideVipJoin } from "./join";
+import { onFreeChannelJoin } from "../domain/channel-growth";
 
 export interface BotConfig {
   token: string;
@@ -395,6 +396,20 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     const r = ctx.chatJoinRequest;
     const decision = await decideVipJoin(db, deps.tg, cfg.vipChannelId, r.chat.id, r.from.id);
     log.info("vip.join_request", { userId: r.from.id, chatId: r.chat.id, decision });
+  });
+
+  // Free-channel joins: attributed to the campaign link used, and the first join queues a welcome.
+  bot.on("chat_member", async (ctx) => {
+    const m = ctx.chatMember;
+    const outcome = await onFreeChannelJoin(db, cfg.freeChannelId, {
+      chatId: m.chat.id,
+      userId: m.new_chat_member.user.id,
+      oldStatus: m.old_chat_member.status,
+      newStatus: m.new_chat_member.status,
+      inviteLink: m.invite_link?.invite_link ?? null,
+    });
+    if (outcome === "joined") deps.onQueued();
+    log.info("channel.member", { chatId: m.chat.id, userId: m.new_chat_member.user.id, outcome });
   });
 
   // ── Admin ──

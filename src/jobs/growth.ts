@@ -140,6 +140,18 @@ export const growthHandlers: Record<string, JobHandler> = {
     );
   },
 
+  /** One welcome per person who joins the free channel. Telegram only lets the bot DM people who already started it. */
+  async channel_welcome(p, deps) {
+    const userId = num(p.user_id, "user_id");
+    const user = await getUser(deps.db, userId);
+    if (!user || user.banned) return;
+    const text = user.lang === "es"
+      ? "🎉 ¡Bienvenido al canal gratis! Toca para tu muestra gratis y la tienda."
+      : "🎉 Welcome to the free channel! Tap for your free sample and the shop.";
+    const kb = new InlineKeyboard().url(user.lang === "es" ? "🎁 Muestra gratis" : "🎁 Free sample", `https://t.me/${deps.cfg.botUsername}`);
+    await tolerateBlocked(deps, userId, () => deps.tg.send(userId, text, kb));
+  },
+
   /** Publishes one admin-scheduled post. Skips it unless it is still scheduled (cancel wins). */
   async channel_custom(p, deps) {
     const postId = str(p.post_id, "post_id");

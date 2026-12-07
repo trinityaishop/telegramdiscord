@@ -5,6 +5,8 @@ import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
 import { cancelPost, schedulePost } from "../../domain/channel-posts";
 import { refundDeliveredOrder } from "../../domain/refunds";
+import { createCampaign } from "../../domain/channel-growth";
+import { parseCalendar, scheduleCalendar } from "../../domain/calendar";
 import { checkOrderNow, refundOrder, releaseOrder, releasePreorders } from "../../domain/supplier";
 import { parseKeyLines, parseProductForm } from "../../domain/product-form";
 import { createLogger } from "../../lib/log";
@@ -178,4 +180,36 @@ export async function refundDeliveredAction(form: FormData) {
   }
   log.info("order.refunded_delivered", { orderId, refunded, reason: reason.trim().slice(0, 200) });
   back({ ok: refunded ? "refunded" : "already_refunded" });
+}
+
+/** Creates a named, unlimited invite link for the free channel. Joins through it are attributed to this campaign. */
+export async function createCampaignAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.createCampaign", userId: admin.id });
+  const c = container();
+  try {
+    const campaign = await createCampaign(c.db, c.tg, c.cfg.FREE_CHANNEL_ID, String(form.get("name") ?? ""));
+    log.info("campaign.created", { campaignId: campaign.id, name: campaign.name });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "campaign" });
+}
+
+/** Schedules every valid line of the calendar; invalid lines are reported, never silently dropped. */
+export async function scheduleCalendarAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.scheduleCalendar", userId: admin.id });
+  let scheduled: number;
+  let skipped: { line: number; message: string }[];
+  try {
+    const parsed = parseCalendar(String(form.get("calendar") ?? ""), new Date());
+    scheduled = await scheduleCalendar(container().db, parsed.entries);
+    skipped = parsed.errors;
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  log.info("calendar.scheduled", { scheduled, skipped: skipped.length });
+  const detail = skipped.slice(0, 3).map((x) => `line ${x.line}: ${x.message}`).join("; ").slice(0, 400);
+  back({ ok: "calendar", n: String(scheduled), bad: String(skipped.length), detail });
 }

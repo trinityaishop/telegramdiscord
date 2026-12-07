@@ -1,5 +1,6 @@
-import { addKeysAction, cancelChannelPostAction, refundDeliveredAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { addKeysAction, cancelChannelPostAction, createCampaignAction, refundDeliveredAction, scheduleCalendarAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
 import { listPosts } from "../../domain/channel-posts";
+import { campaignReport } from "../../domain/channel-growth";
 import { listPendingOrders } from "../../domain/supplier";
 import { listProducts } from "../../domain/catalog";
 import { formatUsd } from "../../lib/money";
@@ -23,6 +24,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const products = await listProducts(container().db, { includeInactive: true });
   const pending = await listPendingOrders(container().db);
   const posts = await listPosts(container().db);
+  const growth = await campaignReport(container().db);
   const editing = sp.edit ? products.find((p) => p.sku === sp.edit) : undefined;
   // listProducts selects p.*, so the row carries these flags at runtime even though
   // the ProductWithStock type doesn't declare them.
@@ -173,6 +175,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       {sp.ok === "scheduled" && <div className="flash ok" role="status">Post scheduled.</div>}
       {sp.ok === "cancelled" && <div className="flash ok" role="status">Post cancelled.</div>}
       {sp.ok === "refunded" && <div className="flash ok" role="status">Order refunded to balance and key voided.</div>}
+      {sp.ok === "campaign" && <div className="flash ok" role="status">Campaign link created.</div>}
+      {sp.ok === "calendar" && <div className="flash ok" role="status">Scheduled {sp.n ?? 0} post(s). Skipped {sp.bad ?? 0}{sp.detail ? `: ${sp.detail}` : ""}</div>}
       {sp.ok === "already_refunded" && <div className="flash err" role="alert">That order was already refunded. Nothing changed.</div>}
 
       <section className="panel stack">
@@ -219,6 +223,38 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <label>Reason (kept on the order)<input name="reason" required minLength={3} maxLength={200} /></label>
           <label><input type="checkbox" name="confirm" value="yes" required /> I confirm this order should be refunded to balance and its key voided</label>
           <div><button type="submit" className="btn">Refund to balance</button></div>
+        </form>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Campaign links (free channel)</h2>
+        <p className="muted" style={{ margin: 0 }}>Make one link per place you promote (bio, promoter, ad). Joins through it are counted here. Joins with the main link: {growth.untracked}.</p>
+        <form action={createCampaignAction} className="stack" style={{ gap: 12 }}>
+          <label>Campaign name (1–32 characters)<input name="name" required maxLength={32} placeholder="instagram-bio" /></label>
+          <div><button type="submit" className="btn">Create campaign link</button></div>
+        </form>
+        <table>
+          <thead><tr><th>Campaign</th><th>Joins</th><th>Last join</th><th>Link</th></tr></thead>
+          <tbody>
+            {growth.campaigns.length === 0 && <tr><td colSpan={4} className="muted">No campaigns yet.</td></tr>}
+            {growth.campaigns.map((c) => (
+              <tr key={c.id}>
+                <td>{c.name}</td>
+                <td>{c.joins}</td>
+                <td>{c.last_join ? new Date(c.last_join).toLocaleString("en-US", { timeZone: "America/Bogota" }) : "—"}</td>
+                <td style={{ wordBreak: "break-all" }}>{c.invite_link}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel stack">
+        <h2 style={{ margin: 0 }}>Content calendar</h2>
+        <p className="muted" style={{ margin: 0 }}>One post per line, up to 50: <code>YYYY-MM-DD HH:mm | free or vip | text</code>. Times are Bogotá time. Each line is checked on its own; skipped lines are listed after you save.</p>
+        <form action={scheduleCalendarAction} className="stack" style={{ gap: 12 }}>
+          <label>Posts<textarea name="calendar" rows={8} required placeholder={"2026-12-08 10:00 | free | <b>Tip:</b> how to pick a key\n2026-12-09 18:00 | vip | Early access tomorrow"} /></label>
+          <div><button type="submit" className="btn">Schedule posts</button></div>
         </form>
       </section>
 

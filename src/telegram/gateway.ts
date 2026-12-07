@@ -6,7 +6,8 @@ export interface TelegramGateway {
   send(chatId: number, html: string, keyboard?: InlineKeyboard): Promise<void>;
   /** Channel post: photo with caption when an image is given, text otherwise. */
   post(chatId: number, html: string, opts?: { keyboard?: InlineKeyboard; imageUrl?: string | null }): Promise<void>;
-  createInviteLink(chatId: number, opts: { name: string; memberLimit?: number; joinRequest?: boolean; expiresInSec: number }): Promise<string>;
+  /** `unlimited` omits the member limit (campaign links); otherwise links are single-use by default. */
+  createInviteLink(chatId: number, opts: { name: string; memberLimit?: number; joinRequest?: boolean; unlimited?: boolean; expiresInSec: number }): Promise<string>;
   removeFromChat(chatId: number, userId: number): Promise<void>;
   approveJoin(chatId: number, userId: number): Promise<void>;
   declineJoin(chatId: number, userId: number): Promise<void>;
@@ -62,7 +63,7 @@ export function createTelegramGateway(token: string): TelegramGateway {
           name: o.name.slice(0, 32),
           expire_date: Math.floor(Date.now() / 1000) + o.expiresInSec,
           // Telegram forbids combining member_limit with join requests.
-          ...(o.joinRequest ? { creates_join_request: true } : { member_limit: o.memberLimit ?? 1 }),
+          ...(o.joinRequest ? { creates_join_request: true } : o.unlimited ? {} : { member_limit: o.memberLimit ?? 1 }),
         })
         .catch(classify);
       return link.invite_link;

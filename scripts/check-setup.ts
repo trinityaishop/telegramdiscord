@@ -42,6 +42,8 @@ if (tg) {
     const updates: string[] = info.allowed_updates ?? [];
     add("telegram webhook includes pre_checkout_query", updates.length === 0 || updates.includes("pre_checkout_query"),
       updates.length === 0 ? "all updates delivered" : "Stars checkout needs pre_checkout_query");
+    add("telegram webhook includes chat_member", updates.length === 0 || updates.includes("chat_member"),
+      "campaign attribution and welcome messages need chat_member");
     add("telegram webhook has no recent errors", !info.last_error_message, info.last_error_message ?? "clean", false);
 
     for (const [label, id] of [["free", env("FREE_CHANNEL_ID")], ["VIP", env("VIP_CHANNEL_ID")]] as const) {
