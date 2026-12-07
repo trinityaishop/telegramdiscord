@@ -17,7 +17,7 @@ import { t } from "../i18n";
 import type { Logger } from "../lib/log";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
-import { EKLAS_PAGE_SIZE, listEklasProducts } from "../suppliers/eklas";
+import { EKLAS_PAGE_SIZE, eklasRetailStars, listEklasProducts } from "../suppliers/eklas";
 import type { TelegramGateway } from "../telegram/gateway";
 import {
   ADMIN_HELP, adminTry, parseAddKeys, parseCredit, parseCoupon, parseDays, parseFlash, parsePromo, parseSetFile,
@@ -251,13 +251,18 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     try {
       const { data, meta } = await listEklasProducts(cfg.eklasApiKey, page, search);
       if (data.length === 0) return ctx.reply("No in-stock products on this page.");
-      const lines = data.map((item) =>
-        `#${item.id} · ${item.name.slice(0, 120)} · ${item.price} ${item.currency.slice(0, 12)} · ${item.delivery}`,
-      );
+      const lines = data.map((item) => {
+        const currency = item.currency.slice(0, 12);
+        const cost = item.price.toFixed(2);
+        const target = currency === "USDT"
+          ? ` → ${eklasRetailStars(item.price)} Stars retail`
+          : "";
+        return `#${item.id} · ${item.name.slice(0, 120)} · ${cost} ${currency}${target} · ${item.delivery}`;
+      });
       const pages = Math.max(1, Math.ceil(meta.total / EKLAS_PAGE_SIZE));
       const next = page < pages ? `
 Next: /eklas ${page + 1}${search ? " " + search : ""}` : "";
-      return ctx.reply(`Eklas supplier catalog · page ${page}/${pages}\nSupplier costs\n\n${lines.join("\n")}${next}`);
+      return ctx.reply(`Eklas supplier catalog · page ${page}/${pages}\nSupplier costs and 5× retail prices in Stars\n\n${lines.join("\n")}${next}`);
     } catch {
       return ctx.reply("Eklas catalog unavailable. Check the API key or try again shortly.");
     }

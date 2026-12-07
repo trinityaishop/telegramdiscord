@@ -17,6 +17,12 @@ const catalog = z.object({
 
 export const EKLAS_PAGE_SIZE = 8;
 
+// Estimate 1 USDT as 1 USD and use Telegram's published USD reward per Star.
+export function eklasRetailStars(costUsdt: number): number {
+  const costMicros = Math.round(costUsdt * 1_000_000);
+  return Math.max(1, Math.ceil((costMicros * 5) / 13_000));
+}
+
 export async function listEklasProducts(key: string, page: number, search: string) {
   const url = new URL("https://api.eklas.dev/v1/products");
   url.searchParams.set("in_stock", "true");
