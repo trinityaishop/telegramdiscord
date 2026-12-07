@@ -13,7 +13,8 @@
     "set-webhook": "node --experimental-strip-types scripts/set-webhook.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:deploy": "opennextjs-cloudflare deploy",
-    "cf:preview": "opennextjs-cloudflare preview"
+    "cf:preview": "opennextjs-cloudflare preview",
+    "check-setup": "node --experimental-strip-types scripts/check-setup.ts"
   },
   "dependencies": {
     "grammy": "^1.48.0",
