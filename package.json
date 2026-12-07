@@ -10,7 +10,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
-    "set-webhook": "node --experimental-strip-types scripts/set-webhook.ts"
+    "set-webhook": "node --experimental-strip-types scripts/set-webhook.ts",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:deploy": "opennextjs-cloudflare deploy",
+    "cf:preview": "opennextjs-cloudflare preview"
   },
   "dependencies": {
     "grammy": "^1.48.0",
@@ -23,10 +26,12 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.1"
   }
 }

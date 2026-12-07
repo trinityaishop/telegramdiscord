@@ -22,8 +22,8 @@ const schema = z.object({
     .string()
     .refine((k) => Buffer.from(k, "base64").length === 32, "must be 32 bytes, base64"),
 
-  NOWPAYMENTS_API_KEY: z.string().min(10),
-  NOWPAYMENTS_IPN_SECRET: z.string().min(10),
+  NOWPAYMENTS_API_KEY: z.string().min(10).optional(),
+  NOWPAYMENTS_IPN_SECRET: z.string().min(10).optional(),
   NOWPAYMENTS_API_URL: z.string().url().default("https://api.nowpayments.io/v1"),
 
   // Crypto Pay (@CryptoBot). Optional: unset = the CryptoBot option is hidden.

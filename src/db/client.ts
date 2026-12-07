@@ -8,17 +8,24 @@ export interface Db {
 }
 
 export function createPostgresDb(url: string, maxConnections = 5): Db {
-  const sql = postgres(url, {
-    max: maxConnections,
+  const requestScoped = process.env.POSTGRES_REQUEST_SCOPED === "true";
+  const connect = () => postgres(url, {
+    max: requestScoped ? 1 : maxConnections,
     prepare: false, // required by Supabase's transaction pooler (port 6543)
     idle_timeout: 20,
     connect_timeout: 10,
     // int8 → number. Telegram ids and cent amounts are far below 2^53.
     types: { bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },
   });
+  const pool = requestScoped ? undefined : connect();
   return {
     async query<T>(text: string, params: unknown[] = []) {
-      return (await sql.unsafe(text, params as postgres.ParameterOrJSON<never>[])) as unknown as T[];
+      const sql = pool ?? connect();
+      try {
+        return (await sql.unsafe(text, params as postgres.ParameterOrJSON<never>[])) as unknown as T[];
+      } finally {
+        if (requestScoped) await sql.end({ timeout: 0 });
+      }
     },
   };
 }
@@ -59,3 +66,4 @@ export async function domain<T>(p: Promise<T>): Promise<T> {
     throw err;
   }
 }
+

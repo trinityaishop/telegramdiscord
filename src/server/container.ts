@@ -17,7 +17,6 @@ import { createTelegramGateway, type TelegramGateway } from "../telegram/gateway
 export interface Container {
   db: Db;
   tg: TelegramGateway;
-  payments: PaymentProvider;                     // default provider (NOWPayments)
   providers: Record<string, PaymentProvider>;    // keyed by provider name
   llm?: LlmClient;
   topupCfg: TopupConfig;
@@ -30,12 +29,14 @@ let instance: Container | undefined;
 export function container(): Container {
   if (instance) return instance;
   const cfg = env();
-  const nowpayments = new NowPaymentsProvider({
-    apiKey: cfg.NOWPAYMENTS_API_KEY,
-    ipnSecret: cfg.NOWPAYMENTS_IPN_SECRET,
-    apiUrl: cfg.NOWPAYMENTS_API_URL,
-  });
-  const providers: Record<string, PaymentProvider> = { nowpayments };
+  const providers: Record<string, PaymentProvider> = {};
+  if (cfg.NOWPAYMENTS_API_KEY && cfg.NOWPAYMENTS_IPN_SECRET) {
+    providers.nowpayments = new NowPaymentsProvider({
+      apiKey: cfg.NOWPAYMENTS_API_KEY,
+      ipnSecret: cfg.NOWPAYMENTS_IPN_SECRET,
+      apiUrl: cfg.NOWPAYMENTS_API_URL,
+    });
+  }
   if (cfg.CRYPTOBOT_API_TOKEN) {
     providers.cryptobot = new CryptoBotProvider({ apiToken: cfg.CRYPTOBOT_API_TOKEN, apiUrl: cfg.CRYPTOBOT_API_URL });
   }
@@ -43,7 +44,6 @@ export function container(): Container {
     cfg,
     db: createPostgresDb(cfg.DATABASE_URL, cfg.DB_POOL_MAX),
     tg: createTelegramGateway(cfg.TELEGRAM_BOT_TOKEN),
-    payments: nowpayments,
     providers,
     llm: cfg.ANTHROPIC_API_KEY ? new AnthropicClient({ apiKey: cfg.ANTHROPIC_API_KEY, model: cfg.AI_MODEL }) : undefined,
     topupCfg: {
@@ -72,7 +72,7 @@ export function container(): Container {
 export function enabledMethods(): { id: PaymentMethodId; currency: string; label: string; network: string }[] {
   const c = container();
   return (Object.entries(PAYMENT_METHODS) as [PaymentMethodId, (typeof PAYMENT_METHODS)[PaymentMethodId]][])
-    .filter(([, m]) => !m.needsToken || c.providers[m.provider])
+    .filter(([, m]) => Boolean(c.providers[m.provider]))
     .map(([id, m]) => ({ id, currency: m.currency, label: m.label, network: m.network }));
 }
 

@@ -10,7 +10,6 @@ const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
     url: `${app.replace(/\/$/, "")}/api/telegram`,
     secret_token: secret,
     allowed_updates: ["message", "callback_query", "chat_join_request"],
-    drop_pending_updates: true,
     max_connections: 40,
   }),
 });
