@@ -143,13 +143,20 @@ describe("top-up bonuses and referrals", () => {
     expect((await getUser(db, 1))!.next_topup_bonus_percent).toBe(0);
   });
 
-  it("pays the referrer 10% of each friend top-up and notifies them", async () => {
+  it("pays 10% of the first confirmed referral top-up, caps it, and ignores later top-ups", async () => {
     await makeUser(db, 1);
     await makeUser(db, 2);
     expect(await setAttribution(db, 2, "r_1")).toBe("ref");
     await paidTopup(2, 2000);
     expect(await getBalanceCents(db, 1)).toBe(200);
     expect((await jobs("referral_reward"))[0].payload).toMatchObject({ user_id: 1, cents: 200 });
+    await paidTopup(2, 10_000);
+    expect(await getBalanceCents(db, 1)).toBe(200);
+    await makeUser(db, 3);
+    await setAttribution(db, 3, "r_1");
+    await paidTopup(3, 10_000);
+    expect(await getBalanceCents(db, 1)).toBe(700);
+    expect(await jobs("referral_reward")).toHaveLength(2);
   });
 
   it("stops referral rewards after referral_days", async () => {
