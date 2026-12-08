@@ -5,6 +5,8 @@ import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
 import { cancelPost, schedulePost } from "../../domain/channel-posts";
 import { refundDeliveredOrder } from "../../domain/refunds";
+import { registerCommands } from "../../discord/commands";
+import { setupGuild } from "../../discord/setup";
 import { cancelGiveaway, createGiveaway } from "../../domain/giveaways";
 import { resolveRequest } from "../../domain/requests";
 import { parseUsdToCents } from "../../domain/product-form";
@@ -262,4 +264,30 @@ export async function resolveRequestAction(form: FormData) {
     back({ err: failureCode(e) });
   }
   back({ ok: "request" });
+}
+
+/**
+ * One-click Discord setup: registers the slash commands and builds the roles/channels/rules.
+ * Safe to press again (existing items are skipped). The role and channel ids it returns are shown
+ * on the page so they can be pasted into Cloudflare, which needs them for Buyer roles and announcements.
+ */
+export async function setupDiscordAction() {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.setupDiscord", userId: admin.id });
+  const { DISCORD_BOT_TOKEN: token, DISCORD_APP_ID: appId, DISCORD_GUILD_ID: guildId } = container().cfg;
+  if (!token || !appId || !guildId) back({ err: "DISCORD_NOT_CONFIGURED" });
+  let params: Record<string, string>;
+  try {
+    await registerCommands(appId!, token!);
+    const r = await setupGuild({ token: token!, guildId: guildId!, appId: appId! });
+    log.info("discord.setup_done", { created: r.created.length, existing: r.existing.length });
+    params = {
+      ok: "discord", made: String(r.created.length), had: String(r.existing.length),
+      vip: r.env.DISCORD_VIP_ROLE_ID, buyer: r.env.DISCORD_BUYER_ROLE_ID, top: r.env.DISCORD_TOP_BUYER_ROLE_ID, announce: r.env.DISCORD_ANNOUNCE_CHANNEL_ID,
+    };
+  } catch (e) {
+    log.error("discord.setup_failed", { err: String(e) });
+    params = { err: "DISCORD_SETUP_FAILED", detail: String(e).replace(/Bot\s+\S+/g, "").slice(0, 160) };
+  }
+  back(params);
 }

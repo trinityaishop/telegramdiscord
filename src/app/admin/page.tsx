@@ -1,4 +1,4 @@
-import { cancelGiveawayAction, createGiveawayAction, resolveRequestAction, addKeysAction, cancelChannelPostAction, createCampaignAction, refundDeliveredAction, scheduleCalendarAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { setupDiscordAction, cancelGiveawayAction, createGiveawayAction, resolveRequestAction, addKeysAction, cancelChannelPostAction, createCampaignAction, refundDeliveredAction, scheduleCalendarAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
 import { attention } from "../../domain/attention";
 import { listGiveaways } from "../../domain/giveaways";
 import { topRequests } from "../../domain/requests";
@@ -19,6 +19,7 @@ const FLASH: Record<string, string> = {
   hidden: "Product is hidden from the shop.",
   released: "Pre-orders released into fulfilment.",
   giveaway: "Giveaway started and announced.",
+  discord: "Discord is set up: commands registered and the server structure built.",
   giveaway_cancelled: "Giveaway stopped.",
   request: "Request updated.",
   order: "Order updated.",
@@ -185,6 +186,25 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <div><button type="submit" className="btn">{editing ? "Save changes" : "Create product"}</button></div>
         </form>
       </section>
+
+      {container().cfg.DISCORD_BOT_TOKEN && (
+        <section className="panel stack" id="discord">
+          <h2 style={{ margin: 0 }}>Discord server</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            One click registers the slash commands and builds the roles, channels and rules in your server. Safe to press again: anything that already exists is skipped.
+          </p>
+          {sp.detail && <p className="muted" style={{ margin: 0 }}>Discord said: {sp.detail}</p>}
+          <form action={setupDiscordAction}><button type="submit" className="btn">Set up Discord</button></form>
+          {sp.ok === "discord" && (
+            <div className="stack" style={{ gap: 6 }}>
+              <p style={{ margin: 0 }}>Created {sp.made} item(s), {sp.had} already existed. Add these four values in Cloudflare (Variables and Secrets), then deploy:</p>
+              {([["DISCORD_VIP_ROLE_ID", sp.vip], ["DISCORD_BUYER_ROLE_ID", sp.buyer], ["DISCORD_TOP_BUYER_ROLE_ID", sp.top], ["DISCORD_ANNOUNCE_CHANNEL_ID", sp.announce]] as const).map(([k, val]) => (
+                <label key={k}>{k}<input readOnly value={val ?? ""} /></label>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="panel stack" id="giveaways">
         <h2 style={{ margin: 0 }}>Giveaways</h2>
