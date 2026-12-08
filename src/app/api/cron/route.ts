@@ -1,4 +1,5 @@
 import { pruneAuthData } from "../../../domain/auth";
+import { recordBeat } from "../../../domain/heartbeat";
 import { runMarketingTick } from "../../../domain/marketing";
 import { processVipExpiries } from "../../../domain/vip";
 import { runWorker } from "../../../jobs/worker";
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
   await pruneAuthData(c.db);
   const drift = await c.db.query("select * from reconcile_wallets()");
   if (drift.length) log.error("ledger.drift", { users: drift });
+  await recordBeat(c.db);
   log.info("cron.tick", { vip, marketing, worker, ledgerDrift: drift.length });
   return Response.json({ vip, marketing, worker, ledgerDrift: drift.length });
 }

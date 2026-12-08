@@ -96,3 +96,11 @@ describe("product page", () => {
     expect(JSON.stringify(bot.sent().at(-1)!.payload.reply_markup)).toContain(`p:${second.id}`);
   });
 });
+
+describe("terms", () => {
+  it("/terms links the public terms page", async () => {
+    const bot = await makeBot(db);
+    await bot.say(31, "/terms");
+    expect(text(bot.sent().at(-1)!)).toContain("https://shop.test/terms");
+  });
+});

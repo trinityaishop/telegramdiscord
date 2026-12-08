@@ -287,6 +287,9 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
   });
   priv.command("shop", (ctx) => showCatalog(ctx));
   priv.command(["menu", "help"], (ctx) => showHome(ctx));
+  priv.command("terms", (ctx) => ctx.reply(
+    ctx.user!.lang === "es" ? `📄 Términos y política de reembolso:\n${cfg.appUrl}/terms` : `📄 Terms and refund policy:\n${cfg.appUrl}/terms`,
+  ));
   priv.command("support", async (ctx) => {
     const lang = ctx.user!.lang;
     const text = ctx.match?.trim() ?? "";
