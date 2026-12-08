@@ -195,6 +195,7 @@ export async function runMarketingTick(db: Db): Promise<{ nudges: number }> {
     `select enqueue_job('admin_digest', '{}'::jsonb, 'digest:' || to_char(now() at time zone 'utc', 'YYYYMMDD'),
             date_trunc('day', now() at time zone 'utc') at time zone 'utc' + interval '13 hours')`,
   );
+  await db.query("select draw_due_giveaways()"); // pays prizes and starts repeating ones; idempotent per giveaway
   const [{ enqueue_nudges }] = await db.query<{ enqueue_nudges: number }>("select enqueue_nudges()");
   return { nudges: enqueue_nudges };
 }

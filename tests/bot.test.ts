@@ -123,3 +123,33 @@ describe("terms", () => {
     expect(text(bot.sent().at(-1)!)).toContain("https://shop.test/terms");
   });
 });
+
+describe("community commands", () => {
+  it("/giveaway shows the running giveaway and entering requires a purchase", async () => {
+    const { createGiveaway } = await import("../src/domain/giveaways");
+    const id = await createGiveaway(db, { title: "Weekly buyer giveaway", prize_cents: 1000, winners: 1, days: 7, repeat: false });
+    const bot = await makeBot(db);
+    await bot.say(40, "/giveaway");
+    expect(text(bot.sent().at(-1)!)).toContain("Weekly buyer giveaway");
+    await bot.say(40, `/start gw_${id}`);
+    expect(text(bot.sent().at(-1)!)).toContain("buyers");
+  });
+
+  it("/request saves a request and /requests lists it with a vote button", async () => {
+    const bot = await makeBot(db);
+    await bot.say(41, "/request Photoshop 2026");
+    expect(text(bot.sent().at(-1)!)).toContain("Request saved");
+    await bot.say(42, "/requests");
+    expect(JSON.stringify(bot.sent().at(-1)!.payload.reply_markup)).toContain("Photoshop 2026");
+  });
+
+  it("/admin shows what needs attention and the panel button to admins only", async () => {
+    const bot = await makeBot(db);
+    await bot.say(ADMIN, "/admin");
+    const msg = bot.sent().at(-1)!;
+    expect(text(msg)).toContain("Admin");
+    expect(JSON.stringify(msg.payload.reply_markup)).toContain("%2Fadmin");
+    await bot.say(43, "/admin");
+    expect(text(bot.sent().at(-1)!)).not.toContain("Admin");
+  });
+});

@@ -1,6 +1,10 @@
 import { Bot, Context, InlineKeyboard } from "grammy/web";
 import type { Db } from "../db/client";
 import { issueLoginToken, loginUrl } from "../domain/auth";
+import { attention, formatAttention } from "../domain/attention";
+import { communityCopy } from "../domain/community-copy";
+import { currentGiveaway, enterGiveaway } from "../domain/giveaways";
+import { submitRequest, topRequests, voteRequest } from "../domain/requests";
 import { alsoBought, publishNow, scheduleDrop, setProductAsset, shopProduct, shopProductById, shopProducts, startFlashSale } from "../domain/catalog";
 import {
   addPromoter, countEventsToday, formatFunnel, formatPromoterReport, formatSettings, funnelReport, getSettings,
@@ -285,9 +289,52 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     if (payload === "vip") return showVip(ctx);
     if (payload === "topup") return showBalance(ctx);
     if (payload === "free") return showFreeSample(ctx);
+    if (/^gw_\d+$/.test(payload)) return enterAndReply(ctx, Number(payload.slice(3)));
     await showHome(ctx);
   });
   priv.command("shop", (ctx) => showCatalog(ctx));
+
+  async function enterAndReply(ctx: Ctx, giveawayId: number) {
+    const result = await enterGiveaway(db, giveawayId, ctx.user!.id);
+    await ctx.reply(communityCopy.entry(ctx.user!.lang, result));
+  }
+  priv.command("giveaway", async (ctx) => {
+    const g = await currentGiveaway(db);
+    if (!g) return ctx.reply(communityCopy.noGiveaway(ctx.user!.lang));
+    await ctx.reply(communityCopy.giveawayAnnounce(escapeHtml(g.title), g.prize_cents, g.winners, new Date(g.ends_at)), {
+      parse_mode: "HTML", reply_markup: new InlineKeyboard().text("🎁 Enter · Participar", `gw:${g.id}`),
+    });
+  });
+  bot.callbackQuery(/^gw:(\d+)$/, async (ctx) => {
+    const result = await enterGiveaway(db, Number(ctx.match[1]), ctx.user!.id);
+    await ctx.answerCallbackQuery({ text: communityCopy.entry(ctx.user!.lang, result), show_alert: result === "not_buyer" });
+  });
+
+  priv.command("request", async (ctx) => {
+    const lang = ctx.user!.lang;
+    const text = ctx.match?.trim() ?? "";
+    if (!text) return ctx.reply(communityCopy.requestUsage(lang));
+    try {
+      await submitRequest(db, ctx.user!.id, text);
+      await ctx.reply(communityCopy.requestSaved(lang));
+    } catch (e) {
+      if (e instanceof DomainError && e.code === "RATE_LIMITED") return ctx.reply(communityCopy.requestLimit(lang));
+      if (e instanceof DomainError && e.code === "INVALID_INPUT") return ctx.reply(communityCopy.requestUsage(lang));
+      throw e;
+    }
+  });
+  priv.command("requests", async (ctx) => {
+    const lang = ctx.user!.lang;
+    const rows = await topRequests(db);
+    if (!rows.length) return ctx.reply(communityCopy.requestsEmpty(lang));
+    const kb = new InlineKeyboard();
+    for (const r of rows) kb.text(`👍 ${r.votes} · ${r.body.slice(0, 40)}`, `rq:${r.id}`).row();
+    await ctx.reply(communityCopy.requestsHeader(lang), { parse_mode: "HTML", reply_markup: kb });
+  });
+  bot.callbackQuery(/^rq:(\d+)$/, async (ctx) => {
+    const ok = await voteRequest(db, Number(ctx.match[1]), ctx.user!.id);
+    await ctx.answerCallbackQuery({ text: communityCopy.voted(ctx.user!.lang, ok) });
+  });
   priv.command(["menu", "help"], (ctx) => showHome(ctx));
   priv.command("terms", (ctx) => ctx.reply(
     ctx.user!.lang === "es" ? `📄 Términos y política de reembolso:\n${cfg.appUrl}/terms` : `📄 Terms and refund policy:\n${cfg.appUrl}/terms`,
@@ -455,7 +502,12 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
   // ── Admin ──
   const admin = priv.filter(isAdmin);
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
-  admin.command("admin", (ctx) => ctx.reply(ADMIN_HELP, html));
+  admin.command("admin", async (ctx) => {
+    const panel = loginUrl(cfg.appUrl, await issueLoginToken(db, ctx.user!.id), "/admin");
+    await ctx.reply(`${formatAttention(await attention(db))}\n\n${ADMIN_HELP}`, {
+      ...html, reply_markup: new InlineKeyboard().url("🛠 Open admin panel", panel),
+    });
+  });
   admin.command("stats", async (ctx) => ctx.reply(await statsReport(db), html));
   admin.command("tickets", async (ctx) => {
     const rows = await openTickets(db);

@@ -14,6 +14,12 @@ const commands = [
   { name: "orders", description: "Your orders and keys", type: 1 },
   { name: "free", description: "Claim the free sample", type: 1 },
   { name: "help", description: "How the shop works", type: 1 },
+  { name: "giveaway", description: "Enter the buyer giveaway", type: 1 },
+  { name: "requests", description: "Vote on what we add next", type: 1 },
+  {
+    name: "request", description: "Ask for a product to be added", type: 1,
+    options: [{ name: "text", description: "What should we add?", type: S, required: true }],
+  },
   {
     name: "buy", description: "Buy a product by name", type: 1,
     options: [

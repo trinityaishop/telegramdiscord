@@ -2,6 +2,10 @@ import type { Db } from "../db/client";
 import { DomainError } from "../db/client";
 import { issueLoginToken, loginUrl } from "../domain/auth";
 import { shopProducts } from "../domain/catalog";
+import { htmlToMarkdown } from "./format";
+import { communityCopy } from "../domain/community-copy";
+import { currentGiveaway, enterGiveaway } from "../domain/giveaways";
+import { submitRequest, topRequests, voteRequest } from "../domain/requests";
 import { quoteCoupon } from "../domain/coupons";
 import { listOrders, purchase } from "../domain/orders";
 import { recordRating } from "../domain/reviews";
@@ -89,6 +93,9 @@ async function handleCommand(i: Interaction, deps: Deps, user: User): Promise<ob
     case "redeem": return redeem(deps, user, String(optVal(i, "code") ?? ""), String(optVal(i, "product") ?? ""));
     case "buy": return buyByName(deps, user, String(optVal(i, "product") ?? ""), optVal(i, "coupon"));
     case "help": return help(deps, user);
+    case "giveaway": return giveaway(deps, user);
+    case "request": return request(deps, user, String(optVal(i, "text") ?? ""));
+    case "requests": return requestList(deps, user);
     default: return shopList(deps, user);
   }
 }
@@ -103,6 +110,8 @@ async function handleComponent(i: Interaction, deps: Deps, user: User): Promise<
     case "claimfree": return freeSample(deps, user);
     case "shop": return shopList(deps, user);
     case "rv": return rate(deps, user, arg);
+    case "gw": return ephemeral(communityCopy.entry(user.lang, await enterGiveaway(deps.db, Number(arg), user.id)));
+    case "rq": return ephemeral(communityCopy.voted(user.lang, await voteRequest(deps.db, Number(arg), user.id)));
     default: return ephemeral(t(user.lang).errors.GENERIC);
   }
 }
@@ -248,6 +257,34 @@ async function rate(deps: Deps, user: User, arg: string): Promise<object> {
   const result = await recordRating(deps.db, user.id, orderId, rating);
   if (result === "not_found") return ephemeral(t(user.lang).errors.GENERIC);
   return ephemeral(t(user.lang).reviewThanks);
+}
+
+async function giveaway(deps: Deps, user: User): Promise<object> {
+  const g = await currentGiveaway(deps.db);
+  if (!g) return ephemeral(communityCopy.noGiveaway(user.lang));
+  const button = { type: 2, style: 1, label: "🎁 Enter", custom_id: `gw:${g.id}` };
+  return ephemeral(htmlToMarkdown(communityCopy.giveawayAnnounce(g.title, g.prize_cents, g.winners, new Date(g.ends_at))), [{ type: 1, components: [button] }]);
+}
+
+async function request(deps: Deps, user: User, text: string): Promise<object> {
+  if (!text.trim()) return ephemeral(htmlToMarkdown(communityCopy.requestUsage(user.lang)));
+  try {
+    await submitRequest(deps.db, user.id, text);
+    return ephemeral(communityCopy.requestSaved(user.lang));
+  } catch (e) {
+    if (e instanceof DomainError && e.code === "RATE_LIMITED") return ephemeral(communityCopy.requestLimit(user.lang));
+    if (e instanceof DomainError && e.code === "INVALID_INPUT") return ephemeral(htmlToMarkdown(communityCopy.requestUsage(user.lang)));
+    throw e;
+  }
+}
+
+async function requestList(deps: Deps, user: User): Promise<object> {
+  const rows = await topRequests(deps.db);
+  if (!rows.length) return ephemeral(communityCopy.requestsEmpty(user.lang));
+  const buttons = rows.map((r) => ({ type: 2, style: 2, label: `👍 ${r.votes} · ${r.body}`.slice(0, 80), custom_id: `rq:${r.id}` }));
+  const components = [];
+  for (let n = 0; n < buttons.length; n += 5) components.push({ type: 1, components: buttons.slice(n, n + 5) });
+  return ephemeral(htmlToMarkdown(communityCopy.requestsHeader(user.lang)), components);
 }
 
 async function freeSample(deps: Deps, user: User): Promise<object> {

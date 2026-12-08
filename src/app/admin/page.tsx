@@ -1,4 +1,7 @@
-import { addKeysAction, cancelChannelPostAction, createCampaignAction, refundDeliveredAction, scheduleCalendarAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { cancelGiveawayAction, createGiveawayAction, resolveRequestAction, addKeysAction, cancelChannelPostAction, createCampaignAction, refundDeliveredAction, scheduleCalendarAction, pendingOrderAction, releasePreordersAction, saveProductAction, scheduleChannelPostAction, testEklasAction, toggleProductAction } from "./actions";
+import { attention } from "../../domain/attention";
+import { listGiveaways } from "../../domain/giveaways";
+import { topRequests } from "../../domain/requests";
 import { listPosts } from "../../domain/channel-posts";
 import { campaignReport } from "../../domain/channel-growth";
 import { listPendingOrders } from "../../domain/supplier";
@@ -15,6 +18,9 @@ const FLASH: Record<string, string> = {
   shown: "Product is now visible in the shop.",
   hidden: "Product is hidden from the shop.",
   released: "Pre-orders released into fulfilment.",
+  giveaway: "Giveaway started and announced.",
+  giveaway_cancelled: "Giveaway stopped.",
+  request: "Request updated.",
   order: "Order updated.",
 };
 
@@ -25,6 +31,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const pending = await listPendingOrders(container().db);
   const posts = await listPosts(container().db);
   const growth = await campaignReport(container().db);
+  const todo = await attention(container().db);
+  const giveaways = await listGiveaways(container().db, 5);
+  const requests = await topRequests(container().db, { limit: 10 });
   const editing = sp.edit ? products.find((p) => p.sku === sp.edit) : undefined;
   // listProducts selects p.*, so the row carries these flags at runtime even though
   // the ProductWithStock type doesn't declare them.
@@ -44,7 +53,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       {sp.eklas === "pass" && <div className="flash ok" role="status">Supplier key check: PASS.</div>}
       {sp.eklas === "fail" && <div className="flash err" role="alert">Supplier key check: FAIL. Check the Worker secret EKLAS_API_KEY.</div>}
 
-      <section className="panel stack">
+      <section className="panel stack" aria-label="Needs attention">
+        <h2 style={{ margin: 0 }}>Needs your attention</h2>
+        {todo.openTickets + todo.waitingOrders + todo.openRequests === 0 && <p style={{ margin: 0 }}>✅ Nothing is waiting on you.</p>}
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
+          {todo.waitingOrders > 0 && <li><a href="#pending">{todo.waitingOrders} order(s) waiting</a> (release pre-orders, check supplier orders)</li>}
+          {todo.openRequests > 0 && <li><a href="#requests">{todo.openRequests} product request(s)</a> to review</li>}
+          {todo.openTickets > 0 && <li>{todo.openTickets} support ticket(s): answer in the bot with <code>/tickets</code> then <code>/reply NUMBER text</code></li>}
+          {todo.openGiveaways > 0 && <li><a href="#giveaways">{todo.openGiveaways} giveaway(s) running</a></li>}
+        </ul>
+      </section>
+
+      <section className="panel stack" id="pending">
         <h2 style={{ margin: 0 }}>Pending deliveries</h2>
         <p className="muted" style={{ margin: 0 }}>
           Paid orders not yet delivered. <b>Pre-orders</b> wait for you to release them. <b>Supplier orders</b> are checked
@@ -164,6 +184,65 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </div>
           <div><button type="submit" className="btn">{editing ? "Save changes" : "Create product"}</button></div>
         </form>
+      </section>
+
+      <section className="panel stack" id="giveaways">
+        <h2 style={{ margin: 0 }}>Giveaways</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Only people who have bought something can enter. Prizes are paid to their in-bot balance automatically when it ends.
+          Tick <b>Repeat</b> and a new one starts by itself each time, so you set it once.
+        </p>
+        <form action={createGiveawayAction} className="stack" style={{ gap: 12 }}>
+          <div className="two">
+            <label>Title<input name="title" required minLength={3} maxLength={80} defaultValue="Weekly buyer giveaway" /></label>
+            <label>Prize per winner (USD)<input name="prize_usd" required inputMode="decimal" defaultValue="10.00" /></label>
+            <label>Winners<input name="winners" type="number" min={1} max={20} defaultValue={1} /></label>
+            <label>Runs for (days)<input name="days" type="number" min={1} max={90} defaultValue={7} /></label>
+          </div>
+          <label><input type="checkbox" name="repeat" defaultChecked /> Repeat automatically</label>
+          <div><button type="submit" className="btn">Start giveaway</button></div>
+        </form>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr><th align="left">Giveaway</th><th align="left">Status</th><th align="right">Entries</th><th align="left">Ends</th><th /></tr></thead>
+          <tbody>
+            {giveaways.length === 0 && <tr><td colSpan={5} className="muted">No giveaways yet.</td></tr>}
+            {giveaways.map((g) => (
+              <tr key={g.id} style={{ borderTop: "1px solid var(--line, #2a2a2a)" }}>
+                <td>{g.title} · {formatUsd(g.prize_cents)} × {g.winners}{g.repeat_days ? " · repeats" : ""}</td>
+                <td>{g.status}</td>
+                <td align="right">{g.entries}</td>
+                <td>{new Date(g.ends_at).toLocaleDateString("en-US", { timeZone: "America/Bogota" })}</td>
+                <td>{g.status === "open" && (
+                  <form action={cancelGiveawayAction}><input type="hidden" name="giveaway_id" value={g.id} /><button type="submit" className="btn">Stop</button></form>
+                )}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel stack" id="requests">
+        <h2 style={{ margin: 0 }}>What customers want</h2>
+        <p className="muted" style={{ margin: 0 }}>Ranked by votes. Mark one <b>Added</b> after you add the product and everyone who voted gets a message.</p>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr><th align="left">Request</th><th align="right">Votes</th><th /></tr></thead>
+          <tbody>
+            {requests.length === 0 && <tr><td colSpan={3} className="muted">No open requests.</td></tr>}
+            {requests.map((r) => (
+              <tr key={r.id} style={{ borderTop: "1px solid var(--line, #2a2a2a)" }}>
+                <td>{r.body}</td>
+                <td align="right">{r.votes}</td>
+                <td>
+                  <form action={resolveRequestAction} style={{ display: "flex", gap: 8 }}>
+                    <input type="hidden" name="request_id" value={r.id} />
+                    <button type="submit" name="op" value="added" className="btn">Added</button>
+                    <button type="submit" name="op" value="declined" className="btn">Decline</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
       <section className="panel stack">

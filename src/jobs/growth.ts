@@ -9,6 +9,7 @@ import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
 import { htmlToMarkdown } from "../discord/format";
 import { buildDigest, formatDigest } from "../domain/digest";
+import { communityCopy } from "../domain/community-copy";
 import { linkButtons } from "../discord/rest";
 import { PermanentTelegramError } from "../telegram/gateway";
 import { alertAdmins, langOf, num, str, tolerateBlocked, type JobHandler, type WorkerDeps } from "./common";
@@ -139,6 +140,36 @@ export const growthHandlers: Record<string, JobHandler> = {
     await tolerateBlocked(deps, row.user_id, () =>
       deps.tg.send(row.user_id, t(row.lang).reviewAsk(escapeHtml(titleOf(row, row.lang))), kb),
     );
+  },
+
+  /** Announces a giveaway in the free channel (deep link into the bot) and on Discord (an Enter button). */
+  async giveaway_announce(p, deps) {
+    const id = num(p.giveaway_id, "giveaway_id");
+    const [g] = await deps.db.query<{ title: string; prize_cents: number; winners: number; ends_at: Date; status: string }>(
+      "select title, prize_cents, winners, ends_at, status from giveaways where id = $1", [id]);
+    if (!g || g.status !== "open") return;
+    const html = communityCopy.giveawayAnnounce(escapeHtml(g.title), g.prize_cents, g.winners, new Date(g.ends_at));
+    await deps.tg.post(deps.cfg.freeChannelId, html, {
+      keyboard: new InlineKeyboard().url("🎁 Enter · Participar", `https://t.me/${deps.cfg.botUsername}?start=gw_${id}`),
+    });
+    const d = deps.discord;
+    if (d?.announceChannelId) {
+      const button = { type: 2 as const, style: 1 as const, label: "🎁 Enter", custom_id: `gw:${id}` };
+      await d.gateway.announce(d.announceChannelId, htmlToMarkdown(html), [{ type: 1, components: [button] }])
+        .catch((err: unknown) => deps.log.warn("discord.announce_failed", { err: String(err) }));
+    }
+  },
+
+  async giveaway_win(p, deps) {
+    const userId = num(p.user_id, "user_id");
+    const lang = await langOf(deps.db, userId);
+    await tolerateBlocked(deps, userId, () => deps.tg.send(userId, communityCopy.giveawayWin(lang, escapeHtml(str(p.title, "title")), num(p.prize_cents, "prize_cents"))));
+  },
+
+  async request_done(p, deps) {
+    const userId = num(p.user_id, "user_id");
+    const lang = await langOf(deps.db, userId);
+    await tolerateBlocked(deps, userId, () => deps.tg.send(userId, communityCopy.requestDone(lang, escapeHtml(str(p.body, "body")))));
   },
 
   /** A new ticket goes to every admin with the exact command to answer it. */

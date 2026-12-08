@@ -49,6 +49,8 @@ const PER_USER: Record<string, Locator> = {
   admin_credit_notice: byUserId,
   review_request: byOrder,
   assistant_reply: byUserId,
+  giveaway_win: byUserId,
+  request_done: byUserId,
 };
 
 export function buildHandlers(): Record<string, JobHandler> {

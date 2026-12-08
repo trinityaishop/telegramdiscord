@@ -1,4 +1,5 @@
 import { getOrderForDelivery, markDelivered } from "../domain/orders";
+import { communityCopy } from "../domain/community-copy";
 import { titleOf, type Payment } from "../domain/types";
 import { getBalanceCents } from "../domain/users";
 import { getMembership, isVipActive } from "../domain/vip";
@@ -164,6 +165,24 @@ export const discordHandlers: Record<string, JobHandler> = {
     const balance = await getBalanceCents(deps.db, pay.user_id);
     const bonus = Number(p.bonus_cents ?? 0);
     await tolerateDm(deps, pay.user_id, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(t(lang).topupCredited(pay.price_cents, balance, bonus))));
+  },
+
+  async giveaway_win(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const userId = num(p.user_id, "user_id");
+    const snowflake = await snowflakeOf(deps.db, userId);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, userId);
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(communityCopy.giveawayWin(lang, str(p.title, "title"), num(p.prize_cents, "prize_cents")))));
+  },
+
+  async request_done(p, baseDeps) {
+    const deps = requireDiscord(baseDeps);
+    const userId = num(p.user_id, "user_id");
+    const snowflake = await snowflakeOf(deps.db, userId);
+    if (!snowflake) return;
+    const lang = await langOf(deps.db, userId);
+    await tolerateDm(deps, userId, () => deps.discord.gateway.dm(snowflake, htmlToMarkdown(communityCopy.requestDone(lang, str(p.body, "body")))));
   },
 
   async vip_activated(p, baseDeps) {

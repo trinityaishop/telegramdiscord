@@ -5,6 +5,9 @@ import { DomainError } from "../../db/client";
 import { addKeys, setProductActive, upsertProduct } from "../../domain/catalog";
 import { cancelPost, schedulePost } from "../../domain/channel-posts";
 import { refundDeliveredOrder } from "../../domain/refunds";
+import { cancelGiveaway, createGiveaway } from "../../domain/giveaways";
+import { resolveRequest } from "../../domain/requests";
+import { parseUsdToCents } from "../../domain/product-form";
 import { createCampaign } from "../../domain/channel-growth";
 import { parseCalendar, scheduleCalendar } from "../../domain/calendar";
 import { checkOrderNow, refundOrder, releaseOrder, releasePreorders } from "../../domain/supplier";
@@ -212,4 +215,51 @@ export async function scheduleCalendarAction(form: FormData) {
   log.info("calendar.scheduled", { scheduled, skipped: skipped.length });
   const detail = skipped.slice(0, 3).map((x) => `line ${x.line}: ${x.message}`).join("; ").slice(0, 400);
   back({ ok: "calendar", n: String(scheduled), bad: String(skipped.length), detail });
+}
+
+/** Starts a buyer giveaway. "Repeat" makes it run again every time it ends, with no further work. */
+export async function createGiveawayAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.createGiveaway", userId: admin.id });
+  try {
+    const id = await createGiveaway(container().db, {
+      title: String(form.get("title") ?? ""),
+      prize_cents: parseUsdToCents(String(form.get("prize_usd") ?? "")),
+      winners: Number(form.get("winners") ?? 1),
+      days: Number(form.get("days") ?? 7),
+      repeat: form.get("repeat") === "on",
+    });
+    log.info("giveaway.created", { giveawayId: id });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "giveaway" });
+}
+
+export async function cancelGiveawayAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.cancelGiveaway", userId: admin.id });
+  const id = Number(form.get("giveaway_id"));
+  try {
+    if (!Number.isSafeInteger(id) || id < 1) back({ err: "INVALID_INPUT" });
+    log.info("giveaway.cancel", { giveawayId: id, cancelled: await cancelGiveaway(container().db, id) });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "giveaway_cancelled" });
+}
+
+/** Marks a product request as added (voters get told) or declined. */
+export async function resolveRequestAction(form: FormData) {
+  const admin = await requireAdmin();
+  const log = createLogger({ action: "admin.resolveRequest", userId: admin.id });
+  const id = Number(form.get("request_id"));
+  const op = String(form.get("op") ?? "");
+  try {
+    if (!Number.isSafeInteger(id) || id < 1 || (op !== "added" && op !== "declined")) back({ err: "INVALID_INPUT" });
+    log.info("request.resolved", { requestId: id, op, changed: await resolveRequest(container().db, id, op as "added" | "declined") });
+  } catch (e) {
+    back({ err: failureCode(e) });
+  }
+  back({ ok: "request" });
 }
