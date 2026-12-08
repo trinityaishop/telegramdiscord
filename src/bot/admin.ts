@@ -156,6 +156,7 @@ export async function setBanned(db: Db, userId: number, banned: boolean): Promis
 export const ADMIN_HELP = [
   "🛠 <b>Admin</b>",
   "/stats — last 24h · /funnel [days] — conversion by source",
+  "/tickets — open support tickets · /reply NUMBER your answer",
   "/stock — products and key counts",
   '/product {"sku":"win11","kind":"key","title_en":"…","title_es":"…","price_usd":19.9}',
   'Bundle: /product {"sku":"pack","kind":"bundle",…,"price_usd":45,"items":[{"sku":"win11","qty":1},{"sku":"office","qty":1}]}',

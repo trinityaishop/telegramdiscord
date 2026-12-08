@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { formatUsd } from "../lib/money";
 import { escapeHtml } from "../lib/security";
 import { htmlToMarkdown } from "../discord/format";
+import { buildDigest, formatDigest } from "../domain/digest";
 import { linkButtons } from "../discord/rest";
 import { PermanentTelegramError } from "../telegram/gateway";
 import { alertAdmins, langOf, num, str, tolerateBlocked, type JobHandler, type WorkerDeps } from "./common";
@@ -138,6 +139,36 @@ export const growthHandlers: Record<string, JobHandler> = {
     await tolerateBlocked(deps, row.user_id, () =>
       deps.tg.send(row.user_id, t(row.lang).reviewAsk(escapeHtml(titleOf(row, row.lang))), kb),
     );
+  },
+
+  /** A new ticket goes to every admin with the exact command to answer it. */
+  async ticket_notice(p, deps) {
+    const id = num(p.ticket_id, "ticket_id");
+    const [row] = await deps.db.query<{ user_id: number; message: string; first_name: string | null }>(
+      "select s.user_id, s.message, u.first_name from support_tickets s join users u on u.id = s.user_id where s.id = $1", [id],
+    );
+    if (!row) return;
+    const text = `🆘 <b>Ticket #${id}</b> · ${escapeHtml(row.first_name ?? "user")} (${row.user_id})\n${escapeHtml(row.message)}\n\nAnswer: <code>/reply ${id} your answer</code>`;
+    const results = await Promise.allSettled(deps.cfg.adminIds.map((a) => deps.tg.send(a, text)));
+    results.forEach((r, i) => r.status === "rejected" && deps.log.error("ticket.notice_failed", { adminId: deps.cfg.adminIds[i], err: r.reason }));
+  },
+
+  /** The admin's answer, delivered to the person who opened the ticket. */
+  async ticket_reply(p, deps) {
+    const id = num(p.ticket_id, "ticket_id");
+    const [row] = await deps.db.query<{ user_id: number; reply: string; lang: Lang }>(
+      "select s.user_id, s.reply, u.lang from support_tickets s join users u on u.id = s.user_id where s.id = $1 and s.status = 'answered'", [id],
+    );
+    if (!row) return;
+    const head = row.lang === "es" ? `💬 <b>Respuesta a tu ticket #${id}</b>` : `💬 <b>Reply to your ticket #${id}</b>`;
+    await tolerateBlocked(deps, row.user_id, () => deps.tg.send(row.user_id, `${head}\n\n${escapeHtml(row.reply)}`));
+  },
+
+  /** Morning summary to every admin. Sent via alertAdmins' per-admin tolerance, without the alarm prefix. */
+  async admin_digest(_p, deps) {
+    const text = formatDigest(await buildDigest(deps.db, deps.cfg.lowStockThreshold));
+    const results = await Promise.allSettled(deps.cfg.adminIds.map((id) => deps.tg.send(id, text)));
+    results.forEach((r, i) => r.status === "rejected" && deps.log.error("admin.digest_failed", { adminId: deps.cfg.adminIds[i], err: r.reason }));
   },
 
   /** One welcome per person who joins the free channel. Telegram only lets the bot DM people who already started it. */

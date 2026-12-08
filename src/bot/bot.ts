@@ -1,7 +1,7 @@
 import { Bot, Context, InlineKeyboard } from "grammy/web";
 import type { Db } from "../db/client";
 import { issueLoginToken, loginUrl } from "../domain/auth";
-import { publishNow, scheduleDrop, setProductAsset, shopProduct, shopProductById, shopProducts, startFlashSale } from "../domain/catalog";
+import { alsoBought, publishNow, scheduleDrop, setProductAsset, shopProduct, shopProductById, shopProducts, startFlashSale } from "../domain/catalog";
 import {
   addPromoter, countEventsToday, formatFunnel, formatPromoterReport, formatSettings, funnelReport, getSettings,
   promoterReport, recordEvent, referralLink, referralStats, setAttribution, setOptOut, updateSetting,
@@ -28,6 +28,7 @@ import {
 } from "./admin";
 import { decideVipJoin } from "./join";
 import { onFreeChannelJoin } from "../domain/channel-growth";
+import { openTicket, openTickets, replyTicket } from "../domain/support";
 
 export interface BotConfig {
   token: string;
@@ -68,6 +69,7 @@ const BUY = {
     preorderPlaced: "🕒 Pre-order placed. You're charged now, and it's delivered as soon as it's released.",
     starsBalance: "✅ Payment received. The amount is in your balance; use it on any product.",
     insufficient: "Your balance is too low for this. Top up and try again.", topup: "💳 Top up balance",
+    instant: "📦 Delivered here in this chat after payment", related: "👥 Customers also bought",
     unavailable: "This product isn't available right now.", preorderNote: "🕒 Pre-order: you're charged now and it's delivered when it's released.",
     starsDescription: (title: string) => `${title} · delivered here after payment`,
     back: "⬅️",
@@ -80,6 +82,7 @@ const BUY = {
     preorderPlaced: "🕒 Pedido anticipado realizado. Pagas ahora y se entrega cuando se libere.",
     starsBalance: "✅ Pago recibido. El importe está en tu saldo; úsalo en cualquier producto.",
     insufficient: "Tu saldo no alcanza para esto. Recarga e inténtalo de nuevo.", topup: "💳 Recargar saldo",
+    instant: "📦 Se entrega aquí en este chat después del pago", related: "👥 Otros clientes también compraron",
     unavailable: "Este producto no está disponible ahora mismo.", preorderNote: "🕒 Pedido anticipado: pagas ahora y se entrega al liberarse.",
     starsDescription: (title: string) => `${title} · se entrega aquí tras el pago`,
     back: "⬅️",
@@ -210,6 +213,9 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
   async function productKeyboard(user: User, p: ShopProduct): Promise<InlineKeyboard> {
     const b = BUY[user.lang];
     const kb = new InlineKeyboard().text(`${b.balance} · ${formatUsd(p.price_cents)}`, `buybal:${p.id}`).row();
+    // Cross-sell: what past buyers of this product also bought (only products this person may see).
+    const related = (await alsoBought(db, user.id, p.id, 2)).filter((r) => r.available !== 0);
+    for (const r of related) kb.text(`${b.related}: ${titleOf(r, user.lang)}`.slice(0, 60), `p:${r.id}`).row();
     if (deps.payments.starsPerUsd > 0) {
       kb.text(`${b.stars} · ${starsFor(p.price_cents, deps.payments.starsPerUsd)} ⭐`, `stars:${p.id}`).row();
     }
@@ -223,10 +229,20 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     const b = BUY[user.lang];
     const price = p.on_sale ? `<s>${formatUsd(p.base_price_cents)}</s> <b>${formatUsd(p.price_cents)}</b>` : `<b>${formatUsd(p.price_cents)}</b>`;
     const proof = p.rating_count ? `\n${p.rating_avg}★ (${p.rating_count})` : "";
-    const note = p.preorder ? `\n\n${b.preorderNote}` : "";
+    // Pre-orders are released by hand, so only ready products promise instant delivery.
+    const note = p.preorder ? `\n\n${b.preorderNote}` : `\n\n${b.instant}`;
     const body = `<b>${escapeHtml(titleOf(p, user.lang))}</b>\n\n${escapeHtml(descriptionOf(p, user.lang))}\n\n${price}${proof}${note}`;
     if (p.available === 0) return ctx.reply(`${body}\n\n${b.unavailable}`, { parse_mode: "HTML", reply_markup: new InlineKeyboard().text(b.back, "shop") });
-    await ctx.reply(body, { parse_mode: "HTML", reply_markup: await productKeyboard(user, p) });
+    const reply_markup = await productKeyboard(user, p);
+    // A photo caption is capped at 1024 characters; longer pages fall back to plain text.
+    if (p.image_url && body.length <= 1024) {
+      try {
+        return void (await ctx.replyWithPhoto(p.image_url, { caption: body, parse_mode: "HTML", reply_markup }));
+      } catch (err) {
+        log.warn("product.photo_failed", { sku: p.sku, err: String(err) }); // bad image link must not block a sale
+      }
+    }
+    await ctx.reply(body, { parse_mode: "HTML", reply_markup });
   }
 
   async function showCatalog(ctx: Ctx, edit = false) {
@@ -269,9 +285,26 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     if (payload === "free") return showFreeSample(ctx);
     await showHome(ctx);
   });
-  priv.command(["shop", "menu"], (ctx) => showHome(ctx));
   priv.command("shop", (ctx) => showCatalog(ctx));
-  priv.command("help", (ctx) => showHome(ctx));
+  priv.command(["menu", "help"], (ctx) => showHome(ctx));
+  priv.command("support", async (ctx) => {
+    const lang = ctx.user!.lang;
+    const text = ctx.match?.trim() ?? "";
+    if (!text) {
+      return ctx.reply(lang === "es" ? "Escribe tu consulta así: /support tu mensaje" : "Write your question like this: /support your message");
+    }
+    try {
+      const id = await openTicket(db, ctx.user!.id, text);
+      deps.onQueued();
+      await ctx.reply(lang === "es" ? `✅ Ticket #${id} recibido. Te responderemos aquí.` : `✅ Ticket #${id} received. We will answer here.`);
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      const tooMany = err.code === "RATE_LIMITED";
+      await ctx.reply(tooMany
+        ? (lang === "es" ? "Ya tienes 3 tickets abiertos. Espera nuestra respuesta." : "You already have 3 open tickets. Please wait for our reply.")
+        : (lang === "es" ? "El mensaje debe tener entre 3 y 1000 caracteres." : "Your message must be 3–1000 characters."));
+    }
+  });
   priv.command("balance", (ctx) => showBalance(ctx));
   priv.command("vip", (ctx) => showVip(ctx));
   priv.command("orders", (ctx) => showOrders(ctx));
@@ -419,6 +452,24 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
   admin.command("admin", (ctx) => ctx.reply(ADMIN_HELP, html));
   admin.command("stats", async (ctx) => ctx.reply(await statsReport(db), html));
+  admin.command("tickets", async (ctx) => {
+    const rows = await openTickets(db);
+    await ctx.reply(rows.length
+      ? rows.map((r) => `#${r.id} · ${r.user_id}\n${escapeHtml(r.message.slice(0, 200))}`).join("\n\n")
+      : "No open tickets.", html);
+  });
+  admin.command("reply", async (ctx) => {
+    const m = /^(\d+)\s+([\s\S]+)$/.exec(ctx.match?.trim() ?? "");
+    if (!m) return ctx.reply("Usage: /reply TICKET_NUMBER your answer");
+    try {
+      const sent = await replyTicket(db, Number(m[1]), m[2]);
+      if (sent) deps.onQueued();
+      await ctx.reply(sent ? `✅ Answered ticket #${m[1]}.` : `Ticket #${m[1]} was already answered.`);
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      await ctx.reply(`❌ ${escapeHtml(err.message)}`, html);
+    }
+  });
   admin.command("stock", async (ctx) => ctx.reply(await stockReport(db), html));
   admin.command("product", async (ctx) => ctx.reply(await runProduct(db, ctx.message.text), html));
   admin.command("funnel", async (ctx) => {
