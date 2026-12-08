@@ -83,6 +83,25 @@ describe("product page", () => {
     expect(text(msg)).toContain("Pic");
   });
 
+  it("shows the admin's delivery time instead of the generic promise", async () => {
+    await upsertProduct(db, { sku: "slow-key", kind: "key", title_en: "Slow", title_es: "Lento", description_en: "d", description_es: "d", price_cents: 500, delivery_note_en: "Within 1 hour", delivery_note_es: "En 1 hora" } as never);
+    await addKeys(db, "slow-key", ["SLOW-1"], KEY);
+    const slow = (await getProductBySku(db, "slow-key"))!;
+    const bot = await makeBot(db);
+    await bot.tap(29, `p:${slow.id}`);
+    expect(text(bot.sent().at(-1)!)).toContain("Within 1 hour");
+    expect(text(bot.sent().at(-1)!)).not.toContain("Delivered here in this chat after payment");
+  });
+
+  it("tells buyers a pre-order is a pre-order", async () => {
+    await upsertProduct(db, { sku: "pre-key", kind: "key", title_en: "Pre", title_es: "Pre", description_en: "d", description_es: "d", price_cents: 500, preorder: true } as never);
+    await addKeys(db, "pre-key", ["PRE-1"], KEY);
+    const pre = (await getProductBySku(db, "pre-key"))!;
+    const bot = await makeBot(db);
+    await bot.tap(30, `p:${pre.id}`);
+    expect(text(bot.sent().at(-1)!)).toContain("Pre-order");
+  });
+
   it("offers what past buyers also bought", async () => {
     await upsertProduct(db, { sku: "second", kind: "course", title_en: "Second Course", title_es: "Segundo", description_en: "d", description_es: "d", price_cents: 700, course_chat_id: -100123 } as never);
     const second = (await getProductBySku(db, "second"))!;

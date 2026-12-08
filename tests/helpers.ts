@@ -77,6 +77,8 @@ export async function makeDiscordUser(db: Db, snowflake: string, cents = 0): Pro
 
 export const DISCORD_GUILD = "100000000000000001";
 export const DISCORD_VIP_ROLE = "200000000000000002";
+export const DISCORD_BUYER_ROLE = "200000000000000003";
+export const DISCORD_TOP_BUYER_ROLE = "200000000000000004";
 
 export function fakeDiscord(opts: { assetBytes?: Uint8Array; members?: string[]; unreachable?: string[] } = {}) {
   const dms: { snowflake: string; content: string; components?: unknown[] }[] = [];
@@ -95,7 +97,7 @@ export function fakeDiscord(opts: { assetBytes?: Uint8Array; members?: string[];
     async revokeRole(_g: string, snowflake: string, roleId: string) { revokes.push({ snowflake, roleId }); },
     async isGuildMember(_g: string, snowflake: string) { return (opts.members ?? []).includes(snowflake); },
   };
-  const cfg = { gateway, appId: "app", publicKey: "00", guildId: DISCORD_GUILD, vipRoleId: DISCORD_VIP_ROLE, announceChannelId: "300000000000000003" };
+  const cfg = { gateway, appId: "app", publicKey: "00", guildId: DISCORD_GUILD, vipRoleId: DISCORD_VIP_ROLE, buyerRoleId: DISCORD_BUYER_ROLE, topBuyerRoleId: DISCORD_TOP_BUYER_ROLE, announceChannelId: "300000000000000003" };
   return { gateway, cfg, dms, files, announces, grants, revokes };
 }
 

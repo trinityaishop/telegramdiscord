@@ -16,6 +16,7 @@
     "cf:preview": "opennextjs-cloudflare preview",
     "check-setup": "node --experimental-strip-types scripts/check-setup.ts",
     "set-profile": "node --experimental-strip-types scripts/set-profile.ts",
+    "discord:setup": "node --experimental-strip-types scripts/discord-setup.ts",
     "backup": "node --experimental-strip-types scripts/backup.ts",
     "restore": "node --experimental-strip-types scripts/restore.ts"
   },

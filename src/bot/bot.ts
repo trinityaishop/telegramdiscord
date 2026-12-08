@@ -230,7 +230,9 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     const price = p.on_sale ? `<s>${formatUsd(p.base_price_cents)}</s> <b>${formatUsd(p.price_cents)}</b>` : `<b>${formatUsd(p.price_cents)}</b>`;
     const proof = p.rating_count ? `\n${p.rating_avg}★ (${p.rating_count})` : "";
     // Pre-orders are released by hand, so only ready products promise instant delivery.
-    const note = p.preorder ? `\n\n${b.preorderNote}` : `\n\n${b.instant}`;
+    // A custom delivery time from the admin overrides the generic promise.
+    const custom = user.lang === "es" ? p.delivery_note_es : p.delivery_note_en;
+    const note = p.preorder ? `\n\n${b.preorderNote}` : custom ? `\n\n⏱ ${escapeHtml(custom)}` : `\n\n${b.instant}`;
     const body = `<b>${escapeHtml(titleOf(p, user.lang))}</b>\n\n${escapeHtml(descriptionOf(p, user.lang))}\n\n${price}${proof}${note}`;
     if (p.available === 0) return ctx.reply(`${body}\n\n${b.unavailable}`, { parse_mode: "HTML", reply_markup: new InlineKeyboard().text(b.back, "shop") });
     const reply_markup = await productKeyboard(user, p);

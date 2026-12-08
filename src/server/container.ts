@@ -34,6 +34,8 @@ export interface DiscordConfig {
   clientSecret?: string;
   guildId?: string;
   vipRoleId?: string;
+  buyerRoleId?: string;
+  topBuyerRoleId?: string;
   announceChannelId?: string;
 }
 
@@ -61,6 +63,8 @@ export function container(): Container {
         clientSecret: cfg.DISCORD_CLIENT_SECRET,
         guildId: cfg.DISCORD_GUILD_ID,
         vipRoleId: cfg.DISCORD_VIP_ROLE_ID,
+        buyerRoleId: cfg.DISCORD_BUYER_ROLE_ID,
+        topBuyerRoleId: cfg.DISCORD_TOP_BUYER_ROLE_ID,
         announceChannelId: cfg.DISCORD_ANNOUNCE_CHANNEL_ID,
       }
     : undefined;

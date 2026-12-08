@@ -70,6 +70,10 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
   const imageRaw = (f.image_url ?? "").trim();
   if (imageRaw && !/^https:\/\/\S+$/.test(imageRaw)) bad("image must be an https:// link");
 
+  const noteEn = (f.delivery_note_en ?? "").trim();
+  const noteEs = (f.delivery_note_es ?? "").trim();
+  if (noteEn.length > 80 || noteEs.length > 80) bad("delivery notes may be at most 80 characters");
+
   return {
     sku,
     kind,
@@ -88,6 +92,8 @@ export function parseProductForm(f: Record<string, string>): ProductInput {
     supplier: kind === "supplied" ? "eklas" : null,
     supplier_product_id: kind === "supplied" ? supplier_product_id : null,
     preorder: f.preorder === "on",
+    delivery_note_en: noteEn || null,
+    delivery_note_es: noteEs || noteEn || null,
   };
 }
 

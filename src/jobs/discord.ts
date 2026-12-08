@@ -41,6 +41,22 @@ async function webLink(deps: WorkerDeps, userId: number, path: string): Promise<
 }
 
 
+// Buyers earn visible status in the server. Best effort on purpose: a role failure (missing
+// permission, role above the bot) must never undo or retry a delivery that already succeeded.
+export const TOP_BUYER_ORDERS = 5;
+async function grantBuyerRoles(deps: DiscordDeps, userId: number, snowflake: string): Promise<void> {
+  const { guildId, buyerRoleId, topBuyerRoleId, gateway } = deps.discord;
+  if (!guildId || (!buyerRoleId && !topBuyerRoleId)) return;
+  try {
+    const [{ n }] = await deps.db.query<{ n: number }>(
+      "select count(*)::int as n from orders where user_id = $1 and status = 'delivered' and parent_order_id is null", [userId]);
+    if (buyerRoleId) await gateway.grantRole(guildId, snowflake, buyerRoleId);
+    if (topBuyerRoleId && n >= TOP_BUYER_ORDERS) await gateway.grantRole(guildId, snowflake, topBuyerRoleId);
+  } catch (err) {
+    deps.log.warn("discord.buyer_role_failed", { userId, err: String(err) });
+  }
+}
+
 export const discordHandlers: Record<string, JobHandler> = {
   async admin_credit_notice(p, baseDeps) {
     const deps = requireDiscord(baseDeps);
@@ -134,6 +150,7 @@ export const discordHandlers: Record<string, JobHandler> = {
       }
     });
     await markDelivered(deps.db, order.id);
+    await grantBuyerRoles(deps, order.user_id, snowflake);
     deps.log.info("discord.deliver_done", { orderId: order.id, userId: order.user_id, kind: order.kind });
   },
 

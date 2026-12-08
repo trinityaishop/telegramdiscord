@@ -12,7 +12,7 @@ import { buyVip, getMembership, isVipActive, processVipExpiries } from "../src/d
 import { getBalanceCents } from "../src/domain/users";
 import { runWorker } from "../src/jobs/worker";
 import nacl from "tweetnacl";
-import { createTestDb, DISCORD_VIP_ROLE, fakeDiscord, fakeTelegram, KEY, log, makeDiscordUser, workerDeps } from "./helpers";
+import { createTestDb, DISCORD_BUYER_ROLE, DISCORD_TOP_BUYER_ROLE, DISCORD_VIP_ROLE, fakeDiscord, fakeTelegram, KEY, log, makeDiscordUser, workerDeps } from "./helpers";
 
 let db: Db;
 beforeEach(async () => { db = await createTestDb(); });
@@ -161,6 +161,32 @@ describe("worker dispatch by platform", () => {
     const stats = await runWorker(workerDeps(db, fakeTelegram().tg, dc.cfg), { deadlineMs: 3000 });
     expect(stats.failed).toBe(0);
     expect(dc.dms.find((m) => m.snowflake === SNOW)?.content).toContain("SECRET-123");
+  });
+
+  it("grants the Buyer role after a delivery and Top Buyer after five", async () => {
+    const p = await upsertProduct(db, { sku: "rk", kind: "key", title_en: "K", title_es: "K", description_en: "", description_es: "", price_cents: 100, course_chat_id: null, image_url: null });
+    await addKeys(db, "rk", ["R-1", "R-2", "R-3", "R-4", "R-5", "R-6"], KEY);
+    const uid = await makeDiscordUser(db, SNOW, 5000);
+    const dc = fakeDiscord();
+    await purchase(db, uid, p.id, "role-ord-001");
+    await runWorker(workerDeps(db, fakeTelegram().tg, dc.cfg), { deadlineMs: 3000 });
+    expect(dc.grants.map((g) => g.roleId)).toContain(DISCORD_BUYER_ROLE);
+    expect(dc.grants.map((g) => g.roleId)).not.toContain(DISCORD_TOP_BUYER_ROLE);
+    for (let i = 2; i <= 5; i++) await purchase(db, uid, p.id, `role-ord-00${i}`);
+    await runWorker(workerDeps(db, fakeTelegram().tg, dc.cfg), { deadlineMs: 3000 });
+    expect(dc.grants.map((g) => g.roleId)).toContain(DISCORD_TOP_BUYER_ROLE);
+  });
+
+  it("does not fail a delivery when the role grant is rejected", async () => {
+    const p = await upsertProduct(db, { sku: "rk2", kind: "key", title_en: "K", title_es: "K", description_en: "", description_es: "", price_cents: 100, course_chat_id: null, image_url: null });
+    await addKeys(db, "rk2", ["Q-1"], KEY);
+    const uid = await makeDiscordUser(db, SNOW, 5000);
+    await purchase(db, uid, p.id, "role-ord-101");
+    const dc = fakeDiscord();
+    dc.gateway.grantRole = async () => { throw new Error("Missing Permissions"); };
+    const stats = await runWorker(workerDeps(db, fakeTelegram().tg, dc.cfg), { deadlineMs: 3000 });
+    expect(stats.failed).toBe(0);
+    expect(dc.dms.find((m) => m.snowflake === SNOW)?.content).toContain("Q-1");
   });
 
   it("delivers a watermarked PDF file product to Discord DMs as an attachment", async () => {

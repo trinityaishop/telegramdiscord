@@ -38,18 +38,18 @@ export function buyerView<T extends object>(row: T): Omit<T, "supplier" | "suppl
 }
 
 export async function shopProducts(db: Db, userId: number, opts: { asVip?: boolean } = {}): Promise<ShopProduct[]> {
-  const rows = await db.query<ShopProduct>("select * from shop_products($1, $2)", [userId, opts.asVip ?? false]);
+  const rows = await db.query<ShopProduct>("select sp.*, p.preorder, p.delivery_note_en, p.delivery_note_es from shop_products($1, $2) sp join products p on p.id = sp.id", [userId, opts.asVip ?? false]);
   return rows.map(buyerView) as ShopProduct[];
 }
 
 export async function shopProductById(db: Db, userId: number, productId: string): Promise<ShopProduct | null> {
   if (!/^[0-9a-f-]{36}$/i.test(productId)) return null;
-  const [row] = await db.query<ShopProduct>("select * from shop_products($1) where id = $2", [userId, productId]);
+  const [row] = await db.query<ShopProduct>("select sp.*, p.preorder, p.delivery_note_en, p.delivery_note_es from shop_products($1) sp join products p on p.id = sp.id where sp.id = $2", [userId, productId]);
   return row ? (buyerView(row) as ShopProduct) : null;
 }
 
 export async function shopProduct(db: Db, userId: number, sku: string): Promise<ShopProduct | null> {
-  const [row] = await db.query<ShopProduct>("select * from shop_products($1) where sku = $2", [userId, sku]);
+  const [row] = await db.query<ShopProduct>("select sp.*, p.preorder, p.delivery_note_en, p.delivery_note_es from shop_products($1) sp join products p on p.id = sp.id where sp.sku = $2", [userId, sku]);
   return row ? (buyerView(row) as ShopProduct) : null;
 }
 
@@ -62,7 +62,8 @@ export async function alsoBought(db: Db, userId: number, productId: string, limi
               from orders o join buyers b on b.user_id = o.user_id
              where o.product_id <> $2 and o.parent_order_id is null
              group by o.product_id)
-     select sp.* from shop_products($1) sp
+     select sp.*, p.preorder, p.delivery_note_en, p.delivery_note_es from shop_products($1) sp
+       join products p on p.id = sp.id
        left join ranked r on r.product_id = sp.id
       where sp.id <> $2
         and not exists (select 1 from orders mine where mine.user_id = $1 and mine.product_id = sp.id)
@@ -136,7 +137,9 @@ export async function addKeys(
 
 // ── Catalog management ──
 
-export type ProductInput = Omit<Product, "id" | "active" | "sort" | "supplier" | "supplier_product_id" | "preorder"> & {
+export type ProductInput = Omit<Product, "id" | "active" | "sort" | "supplier" | "supplier_product_id" | "preorder" | "delivery_note_en" | "delivery_note_es"> & {
+  delivery_note_en?: string | null;
+  delivery_note_es?: string | null;
   active?: boolean;
   sort?: number;
   /** Ordinary products omit these; only kind "supplied" sets them. */
@@ -158,19 +161,20 @@ export async function upsertProduct(db: Db, p: ProductInput): Promise<Product> {
   const [row] = await db.query<Product>(
     `insert into products(sku, kind, title_en, title_es, description_en, description_es, price_cents,
                           course_chat_id, image_url, active, sort, free_sample, watermark,
-                          supplier, supplier_product_id, preorder)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                          supplier, supplier_product_id, preorder, delivery_note_en, delivery_note_es)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      on conflict (sku) do update set kind = excluded.kind, title_en = excluded.title_en, title_es = excluded.title_es,
        description_en = excluded.description_en, description_es = excluded.description_es,
        price_cents = excluded.price_cents, course_chat_id = excluded.course_chat_id,
        image_url = excluded.image_url, active = excluded.active, sort = excluded.sort,
        free_sample = excluded.free_sample, watermark = excluded.watermark,
        supplier = excluded.supplier, supplier_product_id = excluded.supplier_product_id,
-       preorder = excluded.preorder
+       preorder = excluded.preorder, delivery_note_en = excluded.delivery_note_en,
+       delivery_note_es = excluded.delivery_note_es
      returning *`,
     [p.sku, p.kind, p.title_en, p.title_es, p.description_en, p.description_es, p.price_cents,
      p.course_chat_id, p.image_url, p.active ?? true, p.sort ?? 0, p.free_sample ?? false, p.watermark ?? false,
-     supplier, supplierProductId, preorder],
+     supplier, supplierProductId, preorder, p.delivery_note_en ?? null, p.delivery_note_es ?? null],
   );
   if (p.kind === "bundle") {
     await db.query("delete from bundle_items where bundle_id = $1", [row.id]);

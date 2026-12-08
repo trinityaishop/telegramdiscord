@@ -60,6 +60,8 @@ const schema = z.object({
   DISCORD_CLIENT_SECRET: z.string().min(10).optional(),
   DISCORD_GUILD_ID: z.string().regex(/^\d{15,25}$/).optional(),
   DISCORD_VIP_ROLE_ID: z.string().regex(/^\d{15,25}$/).optional(),
+  DISCORD_BUYER_ROLE_ID: z.string().regex(/^\d{15,25}$/).optional(),      // granted after the first delivered order
+  DISCORD_TOP_BUYER_ROLE_ID: z.string().regex(/^\d{15,25}$/).optional(),  // granted after TOP_BUYER_ORDERS delivered orders
   DISCORD_ANNOUNCE_CHANNEL_ID: z.string().regex(/^\d{15,25}$/).optional(),
 }).refine(
   (e) => !e.DISCORD_BOT_TOKEN || (e.DISCORD_PUBLIC_KEY && e.DISCORD_APP_ID),

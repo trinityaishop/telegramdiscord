@@ -35,6 +35,9 @@ export interface Product {
   supplier_product_id: number | null;
   /** Taken and charged now, fulfilled only when an admin releases it. */
   preorder: boolean;
+  /** Delivery promise shown before payment, e.g. "Within 1 hour". Null = default wording. */
+  delivery_note_en: string | null;
+  delivery_note_es: string | null;
 }
 
 export interface ProductWithStock extends Product {

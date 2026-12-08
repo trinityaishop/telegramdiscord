@@ -152,6 +152,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <label>Course chat id (courses only)<input name="course_chat_id" inputMode="numeric" defaultValue={v(editing?.course_chat_id)} /></label>
             <label>Image link (https, optional)<input name="image_url" type="url" defaultValue={v(editing?.image_url)} /></label>
             <label>Bundle items (bundles only)<input name="items" placeholder="win11*1, office*1" /></label>
+            <label>Delivery time (English, e.g. Within 1 hour)<input name="delivery_note_en" maxLength={80} defaultValue={v(editing?.delivery_note_en)} /></label>
+            <label>Delivery time (Spanish)<input name="delivery_note_es" maxLength={80} defaultValue={v(editing?.delivery_note_es)} /></label>
             <label>Supplier product id (supplied only)<input name="supplier_product_id" inputMode="numeric" defaultValue={v(flags?.supplier_product_id)} /></label>
           </div>
           <div className="chips">
