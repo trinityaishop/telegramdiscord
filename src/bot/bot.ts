@@ -270,6 +270,8 @@ export function createBot(deps: BotDeps): Bot<Ctx> {
     await showHome(ctx);
   });
   priv.command(["shop", "menu"], (ctx) => showHome(ctx));
+  priv.command("shop", (ctx) => showCatalog(ctx));
+  priv.command("help", (ctx) => showHome(ctx));
   priv.command("balance", (ctx) => showBalance(ctx));
   priv.command("vip", (ctx) => showVip(ctx));
   priv.command("orders", (ctx) => showOrders(ctx));
